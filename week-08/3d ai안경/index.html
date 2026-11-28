@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D AI 안경 — 수능 감독관</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #fff;
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; user-select: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* 위쪽 표시 */
+  #hud { position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+    padding: 14px 18px; pointer-events: none; text-shadow: 0 1px 4px #000; }
+  #hud .box { background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.15); border-radius: 10px; padding: 8px 14px; font-size: 15px; line-height: 1.5; }
+  #hud b { font-size: 20px; }
+  #money.up { color: #6dff8c; } #money.down { color: #ff6d6d; }
+
+  /* 가운데 조준점 */
+  #cross { position: fixed; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; }
+  #cross::before, #cross::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
+  #cross::before { left: 6px; top: 0; width: 2px; height: 14px; }
+  #cross::after  { left: 0; top: 6px; width: 14px; height: 2px; }
+  #cross.hot::before, #cross.hot::after { background: #ffd23c; }
+  #tag { position: fixed; left: 50%; top: calc(50% + 24px); transform: translateX(-50%); pointer-events: none;
+    background: rgba(0,0,0,.6); padding: 4px 12px; border-radius: 8px; font-size: 14px; display: none; white-space: nowrap; }
+
+  /* 알림 */
+  #toasts { position: fixed; left: 50%; top: 90px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+  .toast { padding: 10px 20px; border-radius: 10px; font-size: 18px; font-weight: bold; background: rgba(0,0,0,.75);
+    border: 2px solid #888; animation: pop .25s ease-out; transition: opacity .5s; }
+  .toast.good { border-color: #4cff7a; color: #b6ffc8; }
+  .toast.bad  { border-color: #ff5a5a; color: #ffc0c0; }
+  .toast.info { border-color: #6ab7ff; color: #cfe6ff; }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+  /* 아래 아이템 줄 */
+  #items { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 12px; pointer-events: none; }
+  .item { position: relative; width: 190px; padding: 10px 12px 12px; border-radius: 12px; overflow: hidden;
+    background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.2); text-align: left; }
+  .item .key { display: inline-block; background: #fff; color: #000; border-radius: 5px; padding: 0 7px; font-weight: bold; margin-right: 6px; }
+  .item b { font-size: 15px; }
+  .item small { display: block; margin-top: 4px; color: #ffd98a; font-size: 14px; }
+  .item em { display: block; font-style: normal; font-size: 12px; color: #ccd; margin-top: 2px; }
+  .item i { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: #6ab7ff; }
+  .item.detector i { background: #ff5a5a; }
+  .item.off { opacity: .45; }
+
+  /* 가운데 큰 글 */
+  #banner { position: fixed; left: 0; right: 0; top: 30%; text-align: center; pointer-events: none; opacity: 0; transition: opacity .4s; text-shadow: 0 2px 10px #000; }
+  #banner h1 { margin: 0; font-size: 46px; }
+  #banner p { margin: 8px 0 0; font-size: 20px; color: #dfe8ff; }
+  #banner.show { opacity: 1; }
+
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .45s; }
+
+  /* 시작·일시정지 */
+  #overlay { position: fixed; inset: 0; background: rgba(5,8,14,.88); display: flex; align-items: center; justify-content: center; text-align: center; }
+  #overlay.hide { display: none; }
+  #panel { max-width: 640px; padding: 28px 34px; }
+  #panel h1 { font-size: 40px; margin: 0 0 6px; }
+  #panel .sub { color: #9fb3d9; margin: 0 0 18px; }
+  #panel ul { text-align: left; line-height: 1.8; margin: 0 auto 20px; padding-left: 20px; font-size: 15px; display: inline-block; }
+  #start { font: inherit; font-size: 20px; font-weight: bold; padding: 12px 34px; border: 0; border-radius: 12px; background: #4cff7a; color: #062; cursor: pointer; }
+  #start:hover { background: #7dffa0; }
+  kbd { background: #2b3550; border-radius: 4px; padding: 0 6px; border: 1px solid #4a5a82; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="box">
+    <div><b id="stage">1단계</b></div>
+    <div>적발 <span id="caught">0</span> / 10</div>
+  </div>
+  <div class="box" style="text-align:right">
+    <div>소지금</div>
+    <div><b id="money">1,000원</b></div>
+  </div>
+</div>
+
+<div id="cross"></div>
+<div id="tag"></div>
+<div id="toasts"></div>
+
+<div id="items">
+  <div class="item emp" id="it-emp"><span class="key">1</span><b>초소형 EMP</b><small id="p-emp"></small><em>3초 동안 부정행위자가 이상해진다</em><i></i></div>
+  <div class="item detector" id="it-detector"><span class="key">2</span><b>전자파 감지기계</b><small id="p-detector"></small><em>3초 동안 부정행위자가 빨갛게 빛난다</em><i></i></div>
+  <div class="item sage" id="it-sage"><span class="key">3</span><b>현자의 눈</b><small id="p-sage"></small><em>이 단계를 바로 건너뛴다</em><i></i></div>
+</div>
+
+<div id="banner"><h1></h1><p></p></div>
+<div id="fade"></div>
+
+<div id="overlay">
+  <div id="panel">
+    <h1>👓 AI 안경 찾기</h1>
+    <p class="sub">수능 감독관이 되어 부정행위를 하는 학생을 찾아내세요</p>
+    <ul>
+      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 걷기 · 마우스로 둘러보기 · <kbd>Shift</kbd> 빨리 걷기 (방향키로도 돌아볼 수 있어요)</li>
+      <li>의심되는 학생을 <b>클릭</b>하면 검문해요. 부정행위면 돈을 벌고, 아니면 300원을 잃어요.</li>
+      <li>AI 안경 +500원 · 초소형 카메라 +800원 · 쌀알 이어폰 +1,000원 (3단계부터 한 단계마다 +100원씩 더 줘요)</li>
+      <li>AI 안경은 <b>뒤에서</b> 보면 초록 글씨가 보여요. 앞에서는 그냥 안경이에요.</li>
+      <li>카메라와 이어폰은 눈으로 못 찾아요. 아래 아이템 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 을 써야 해요.</li>
+      <li>한 반 30명 중 부정행위자 10명을 모두 찾으면 옆 반으로 넘어가요.</li>
+      <li><kbd>Esc</kbd> 일시정지</li>
+    </ul>
+    <div><button id="start">클릭해서 시작</button></div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ───────── 규칙 값 ───────── */
+const ROOM_W = 16, ROOM_D = 20, COLS = 6, ROWS = 5, SX = 2.4, SZ = 2.8;
+const EYE = 1.65, DOOR_Z = 8.7;
+const TOTAL_CHEATERS = 10;
+const LOSS = 300;
+const REWARD = { glasses: 500, camera: 800, earphone: 1000 };
+const ITEM_NAME = { glasses: 'AI 안경', camera: '초소형 카메라', earphone: '쌀알 이어폰' };
+const BASE_PRICE = { emp: 700, detector: 10000, sage: 100000 };
+const stageTypes = s => s === 1 ? ['glasses']
+  : s === 2 ? ['glasses', 'earphone']
+  : s === 3 ? ['earphone', 'camera']
+  : ['glasses', 'earphone', 'camera'];
+// 3단계를 넘으면(4단계부터) 아이템 값이 한 단계마다 500원씩 오른다
+const priceOf = k => BASE_PRICE[k] + 500 * Math.max(0, game.stage - 3);
+// 3단계부터 적발 보상이 한 단계마다 100원씩 오른다 (3단계 +100, 4단계 +200 ...)
+const rewardOf = t => REWARD[t] + 100 * Math.max(0, game.stage - 2);
+const fmt = n => n.toLocaleString('ko-KR') + '원';
+
+/* ───────── 상태 ───────── */
+const game = {
+  state: 'menu',            // menu | play | transition
+  stage: 1, money: 1000, caught: 0,
+  empT: 0, detT: 0,
+  room: null,
+};
+const player = { x: 0, z: DOOR_Z, yaw: 0, pitch: 0, bob: 0, bobT: 0 };
+const keys = {};
+
+/* ───────── three 기본 ───────── */
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0d12);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 80);
+camera.rotation.order = 'YXZ';
+scene.add(new THREE.HemisphereLight(0xffffff, 0x887766, 1.15));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(3, 8, 5);
+scene.add(sun);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+/* ───────── 재료 ───────── */
+const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...extra });
+const M = {
+  floor: std(0xc7b08a), wall: std(0xeee8da), ceil: std(0xf4f4f4),
+  light: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  desk: std(0xb98c58), leg: std(0x555a66), chair: std(0x3e6a9c),
+  paper: std(0xffffff), black: std(0x111111, { roughness: .4 }),
+  lens: new THREE.MeshStandardMaterial({ color: 0x9fd0ff, transparent: true, opacity: .18, roughness: .1 }),
+  door: std(0x8a5a35), frame: std(0x5b3d24), board: std(0x1e4a3a),
+};
+const SHIRTS = [0xf2f2f2, 0xdfe9f7, 0xf6e6e6, 0xe3f3e0, 0xd8d8e8, 0xf4efd8, 0xcfd8dc, 0xf3d9c9];
+const SKINS = [0xf5d2b5, 0xe9bf9b, 0xd9a981, 0xf1c8a8, 0xc99372];
+const HAIRS = [0x1b1410, 0x2a1d14, 0x3c2a1c, 0x101010, 0x4a3320];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+const G = {};   // 공유 모양
+const geo = (k, make) => G[k] || (G[k] = make());
+function box(w, h, l, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(geo(`b${w},${h},${l}`, () => new THREE.BoxGeometry(w, h, l)), mat);
+  m.position.set(x, y, z); parent.add(m); return m;
+}
+function sphere(r, mat, x, y, z, parent, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Mesh(geo(`s${r}`, () => new THREE.SphereGeometry(r, 18, 14)), mat);
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m); return m;
+}
+
+/* ───────── 글씨·그림 판 ───────── */
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function labelSprite(text, bg, fg, w = 1.3, h = .32) {
+  const tex = canvasTex(512, 128, (ctx, W, H) => {
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(4, 14, W - 8, H - 28, 30); ctx.fill();
+    ctx.fillStyle = fg; ctx.font = 'bold 54px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, W / 2, H / 2 + 2);
+  });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sp.scale.set(w, h, 1); sp.renderOrder = 20; return sp;
+}
+const glowTex = canvasTex(128, 128, (ctx, W, H) => {
+  const g = ctx.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, W / 2);
+  g.addColorStop(0, 'rgba(255,40,40,.95)'); g.addColorStop(.5, 'rgba(255,40,40,.35)'); g.addColorStop(1, 'rgba(255,40,40,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+});
+const boltTex = canvasTex(128, 128, (ctx, W, H) => {
+  ctx.font = '90px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚡', W / 2, H / 2);
+});
+const NUMS = ['①', '②', '③', '④', '⑤'];
+
+/* ───────── 학생 ───────── */
+function makeStudent(num, cheat, glasses, bx, bz) {
+  const g = new THREE.Group();
+  g.position.set(bx, 0, bz);
+  const meshes = [];
+  const add = m => { meshes.push(m); return m; };
+
+  // 책상·의자
+  add(box(1.5, .06, 1.0, M.desk, 0, .78, -.55, g));
+  for (const [lx, lz] of [[-.65, -.95], [.65, -.95], [-.65, -.15], [.65, -.15]]) add(box(.05, .75, .05, M.leg, lx, .38, lz, g));
+  add(box(.5, .06, .5, M.chair, 0, .5, .55, g));
+  add(box(.5, .5, .05, M.chair, 0, .8, .82, g));
+  add(box(.05, .5, .05, M.leg, 0, .25, .55, g));
+  add(box(.5, .012, .36, M.paper, 0, .815, -.5, g));
+  // 번호표
+  const numTex = canvasTex(128, 64, (ctx, W, H) => {
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.strokeStyle = '#333'; ctx.strokeRect(2, 2, W - 4, H - 4);
+    ctx.fillStyle = '#111'; ctx.font = 'bold 40px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(num), W / 2, H / 2 + 2);
+  });
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(.26, .13), new THREE.MeshBasicMaterial({ map: numTex }));
+  card.rotation.x = -Math.PI / 2; card.position.set(.5, .815, -.2); g.add(card);
+
+  // 몸
+  const shirt = std(pick(SHIRTS)), skin = std(pick(SKINS)), hair = std(pick(HAIRS));
+  const tint = [shirt, skin, hair];
+  add(box(.46, .62, .26, shirt, 0, .92, .5, g));
+  add(box(.42, .12, .45, std(0x2c3550), 0, .58, .4, g));            // 허벅지
+  const armL = add(box(.1, .1, .6, shirt, -.24, 1.0, .2, g)); armL.rotation.x = -.55;
+  const armR = add(box(.1, .1, .6, shirt, .24, 1.0, .2, g)); armR.rotation.x = -.55;
+  add(box(.09, .09, .11, skin, -.22, .84, -.07, g));
+  add(box(.09, .09, .11, skin, .22, .84, -.07, g));
+
+  // 머리
+  const head = new THREE.Group(); head.position.set(0, 1.4, .46); g.add(head);
+  add(sphere(.17, skin, 0, 0, 0, head));
+  add(sphere(.18, hair, 0, .03, .035, head));
+  add(sphere(.012, M.black, -.06, .02, -.16, head));
+  add(sphere(.012, M.black, .06, .02, -.16, head));
+  if (glasses) {
+    for (const sx of [-1, 1]) {
+      const ring = new THREE.Mesh(geo('ring', () => new THREE.TorusGeometry(.045, .008, 8, 20)), M.black);
+      ring.position.set(sx * .065, .02, -.172); head.add(ring); meshes.push(ring);
+      const lens = new THREE.Mesh(geo('lens', () => new THREE.CircleGeometry(.045, 16)), M.lens);
+      lens.position.set(sx * .065, .02, -.172); head.add(lens); meshes.push(lens);
+      add(box(.008, .008, .3, M.black, sx * .13, .02, -.02, head));
+    }
+    add(box(.03, .008, .008, M.black, 0, .03, -.172, head));
+  }
+
+  // 초록 글씨: AI 안경 렌즈에 뜬다. 렌즈 안쪽을 향해 있어서 뒤에서만 보이고, 앞에서는 그냥 안경이다
+  let holo = null;
+  if (cheat === 'glasses') {
+    const ans = NUMS[Math.floor(Math.random() * 5)];
+    const tex = canvasTex(256, 96, (ctx, W, H) => {
+      ctx.shadowColor = '#39ff6a'; ctx.shadowBlur = 10; ctx.fillStyle = '#39ff6a';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 40px "Malgun Gothic", monospace'; ctx.fillText(`정답 ${ans}`, W / 2, H / 2);
+    });
+    holo = new THREE.Mesh(new THREE.PlaneGeometry(.3, .11),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.FrontSide, depthTest: false, depthWrite: false }));
+    holo.position.set(0, .02, -.168); holo.renderOrder = 8;   // 렌즈 자리, 뒤를 보고 있다
+    head.add(holo);
+  }
+
+  // 표시들 (빨간 빛, 번개, 결과 글)
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthTest: false, depthWrite: false }));
+  halo.scale.set(2.4, 2.4, 1); halo.position.set(0, 1.1, .4); halo.renderOrder = 10; halo.visible = false; g.add(halo);
+  const bolt = new THREE.Sprite(new THREE.SpriteMaterial({ map: boltTex, transparent: true, depthTest: false }));
+  bolt.scale.set(.6, .6, 1); bolt.position.set(0, 1.95, .4); bolt.renderOrder = 15; bolt.visible = false; g.add(bolt);
+
+  const s = { num, cheat, glasses, group: g, head, armR, holo, halo, bolt, tint, meshes, bx, phase: Math.random() * 6.28,
+    inspected: false, glowOn: false, marker: null };
+  for (const m of meshes) m.userData.student = s;
+  if (holo) holo.userData.student = s;
+  return s;
+}
+
+/* ───────── 교실 ───────── */
+function buildRoom(index, stage) {
+  const root = new THREE.Group(); root.position.x = index * ROOM_W; scene.add(root);
+  const cx = index * ROOM_W;
+  const hw = ROOM_W / 2, hd = ROOM_D / 2, H = 3.2;
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), M.floor);
+  floor.rotation.x = -Math.PI / 2; root.add(floor);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), M.ceil);
+  ceil.rotation.x = Math.PI / 2; ceil.position.y = H; root.add(ceil);
+  for (const lx of [-4.5, 0, 4.5]) for (const lz of [-6, 0, 6]) box(2.4, .05, .5, M.light, lx, H - .03, lz, root);
+
+  // 앞뒤 벽
+  box(ROOM_W, H, .2, M.wall, 0, H / 2, -hd, root);
+  box(ROOM_W, H, .2, M.wall, 0, H / 2, hd, root);
+
+  // 옆벽 (문 자리를 비워 둠), 문은 위로 올라간다
+  const gapA = DOOR_Z - .7, gapB = DOOR_Z + .7;
+  const doors = [];
+  for (const side of [-1, 1]) {
+    const wx = side * (hw - .12);
+    const lenA = gapA + hd;               // -hd .. gapA
+    box(.1, H, lenA, M.wall, wx, H / 2, -hd + lenA / 2, root);
+    const lenB = hd - gapB;               // gapB .. hd
+    box(.1, H, lenB, M.wall, wx, H / 2, gapB + lenB / 2, root);
+    box(.1, H - 2.4, gapB - gapA, M.wall, wx, 2.4 + (H - 2.4) / 2, DOOR_Z, root);
+    const door = box(.08, 2.4, gapB - gapA, M.door, wx, 1.2, DOOR_Z, root);
+    doors.push(door);
+  }
+
+  // 칠판
+  box(8.4, 2.5, .05, M.frame, 0, 1.75, -hd + .14, root);
+  const bt = canvasTex(1024, 256, (ctx, W, H2) => {
+    ctx.fillStyle = '#1e4a3a'; ctx.fillRect(0, 0, W, H2);
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = 'bold 64px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center'; ctx.fillText('수능 시험 중 · 조용히', W / 2, 110);
+    ctx.font = '36px "Malgun Gothic", sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.fillText(`${stage}단계 · ${index + 1}번째 반`, W / 2, 190);
+  });
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(8, 2.1), new THREE.MeshBasicMaterial({ map: bt }));
+  board.position.set(0, 1.75, -hd + .18); root.add(board);
+
+  // 학생 30명 / 부정행위 10명
+  const types = stageTypes(stage);
+  const cheatSlots = shuffle([...Array(COLS * ROWS).keys()]).slice(0, TOTAL_CHEATERS);
+  const cheatOf = new Map(cheatSlots.map((slot, i) => [slot, types[i % types.length]]));
+  const students = [], boxes = [], pickMeshes = [];
+  let n = 0;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const slot = r * COLS + c;
+    const lx = (c - (COLS - 1) / 2) * SX, lz = -5.6 + r * SZ;
+    const cheat = cheatOf.get(slot) || null;
+    const glasses = cheat === 'glasses' ? true : Math.random() < .45;   // 안 하는 학생 일부도 안경을 낀다
+    const s = makeStudent(++n, cheat, glasses, lx, lz);
+    root.add(s.group);
+    students.push(s);
+    boxes.push({ x0: cx + lx - .85, x1: cx + lx + .85, z0: lz - 1.05, z1: lz + .95 });
+    pickMeshes.push(...s.meshes); if (s.holo) pickMeshes.push(s.holo);
+  }
+  return { index, cx, root, students, boxes, pickMeshes, doors, types };
+}
+
+/* ───────── 화면 글 ───────── */
+const $ = id => document.getElementById(id);
+const elMoney = $('money');
+function refreshHud() {
+  $('stage').textContent = `${game.stage}단계`;
+  $('caught').textContent = game.caught;
+  elMoney.textContent = fmt(game.money);
+  for (const k of ['emp', 'detector', 'sage']) {
+    $('p-' + k).textContent = fmt(priceOf(k));
+    $('it-' + k).classList.toggle('off', game.money < priceOf(k));
+  }
+}
+function flashMoney(up) {
+  elMoney.className = up ? 'up' : 'down';
+  setTimeout(() => elMoney.className = '', 700);
+}
+function toast(text, kind = 'info') {
+  const d = document.createElement('div'); d.className = 'toast ' + kind; d.textContent = text;
+  const box = $('toasts'); box.appendChild(d);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => d.style.opacity = 0, 2300);
+  setTimeout(() => d.remove(), 2800);
+}
+let bannerTimer;
+function banner(title, sub = '', ms = 2200) {
+  const b = $('banner'); b.querySelector('h1').textContent = title; b.querySelector('p').textContent = sub;
+  b.classList.add('show'); clearTimeout(bannerTimer);
+  if (ms) bannerTimer = setTimeout(() => b.classList.remove('show'), ms);
+}
+const typeNames = ts => ts.map(t => ITEM_NAME[t]).join(', ');
+
+/* ───────── 검문 / 아이템 ───────── */
+function inspect(s) {
+  if (!s || s.inspected || game.state !== 'play') return;
+  s.inspected = true;
+  let label;
+  if (s.cheat) {
+    const gain = rewardOf(s.cheat);
+    game.money += gain; game.caught++;
+    toast(`${s.num}번 ${ITEM_NAME[s.cheat]} 적발! +${gain}원`, 'good');
+    label = labelSprite(`${ITEM_NAME[s.cheat]} 적발!`, '#c62828', '#fff', 1.7, .4);
+    flashMoney(true);
+  } else {
+    game.money -= LOSS;
+    toast(`${s.num}번 학생은 부정행위가 없었어요… -${LOSS}원`, 'bad');
+    label = labelSprite('무혐의', '#2e7d32', '#fff', 1.0, .3);
+    flashMoney(false);
+  }
+  label.position.set(0, 1.95, .4); s.group.add(label); s.marker = label;
+  refreshHud();
+  if (game.caught >= TOTAL_CHEATERS) nextRoom('clear');
+}
+
+function useItem(k) {
+  if (game.state !== 'play') return;
+  const p = priceOf(k);
+  if (game.money < p) { toast(`돈이 부족해요 (필요 ${fmt(p)})`, 'bad'); return; }
+  game.money -= p; flashMoney(false);
+  if (k === 'emp') { game.empT = 3; toast('초소형 EMP 발사! 3초 동안 이상한 학생을 찾으세요', 'info'); }
+  if (k === 'detector') { game.detT = 3; toast('전자파 감지! 3초 동안 빨갛게 빛나는 학생을 찾으세요', 'info'); }
+  refreshHud();
+  if (k === 'sage') { toast('현자의 눈이 열렸다… 이 단계를 건너뜁니다', 'info'); nextRoom('skip'); }
+}
+
+/* ───────── 옆 반으로 넘어가기 ───────── */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function tween(sec, fn) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    (function step() {
+      const k = Math.min(1, (performance.now() - t0) / (sec * 1000));
+      fn(k); k < 1 ? requestAnimationFrame(step) : res();
+    })();
+  });
+}
+const ease = k => k * k * (3 - 2 * k);
+const doorTween = (door, open, sec) => {
+  const from = door.position.y, to = open ? 3.8 : 1.2;
+  return tween(sec, k => door.position.y = from + (to - from) * ease(k));
+};
+
+async function nextRoom(how) {
+  game.state = 'transition';
+  game.empT = game.detT = 0;
+  $('cross').className = ''; $('tag').style.display = 'none';
+  const cur = game.room;
+  banner(how === 'skip' ? '단계 건너뛰기!' : `${game.stage}단계 클리어!`, '옆 반으로 이동합니다', 0);
+  await sleep(1600);
+
+  const nextStage = game.stage + 1;
+  const next = buildRoom(cur.index + 1, nextStage);
+  next.doors[0].position.y = 1.2;
+  $('banner').classList.remove('show');
+  $('fade').style.opacity = 1; await sleep(480);
+
+  // 뒷문 쪽 복도로 서서 문을 마주 본다
+  player.x = cur.cx + 4.5; player.z = DOOR_Z; player.yaw = -Math.PI / 2; player.pitch = 0;
+  $('fade').style.opacity = 0;
+  doorTween(cur.doors[1], true, .9); doorTween(next.doors[0], true, .9);
+  await sleep(700);
+
+  const x0 = player.x, x1 = next.cx + 1.5;
+  await tween(4.2, k => {
+    player.x = x0 + (x1 - x0) * k; player.z = DOOR_Z;
+    player.yaw = -Math.PI / 2 + (Math.PI / 2) * ease(Math.max(0, (k - .7) / .3));
+    player.bobT += .2; player.bob = Math.sin(player.bobT * 2) * .035;
+  });
+  player.bob = 0;
+  scene.remove(cur.root);
+  game.room = next; game.stage = nextStage; game.caught = 0;
+  doorTween(next.doors[0], false, .7);
+  refreshHud();
+  banner(`${nextStage}단계`, `이번 반에서 나올 수 있는 부정행위: ${typeNames(next.types)}`, 3600);
+  game.state = 'play';
+  if (document.pointerLockElement !== canvas) showOverlay(true);
+}
+
+/* ───────── 입력 ───────── */
+const overlay = $('overlay');
+function showOverlay(pause) {
+  $('start').textContent = pause ? '클릭해서 계속' : '클릭해서 시작';
+  overlay.classList.remove('hide');
+}
+$('start').addEventListener('click', () => {
+  overlay.classList.add('hide');
+  if (game.state === 'menu') startGame();
+  canvas.requestPointerLock?.();
+});
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas) {
+    for (const k in keys) keys[k] = false;
+    if (game.state !== 'menu') showOverlay(true);
+  }
+});
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== canvas || game.state !== 'play') return;
+  player.yaw -= e.movementX * .0022;
+  player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch - e.movementY * .0022));
+});
+addEventListener('mousedown', e => {
+  if (e.button !== 0 || document.pointerLockElement !== canvas) return;
+  inspect(hover);
+});
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.repeat) return;
+  if (e.code === 'Digit1') useItem('emp');
+  if (e.code === 'Digit2') useItem('detector');
+  if (e.code === 'Digit3') useItem('sage');
+});
+addEventListener('keyup', e => keys[e.code] = false);
+
+function startGame() {
+  game.room = buildRoom(0, 1);
+  game.state = 'play';
+  player.x = 0; player.z = DOOR_Z; player.yaw = 0; player.pitch = 0;
+  refreshHud();
+  banner('1단계', `이번 반에서 나올 수 있는 부정행위: ${typeNames(game.room.types)}`, 3600);
+}
+
+/* ───────── 움직임·충돌 ───────── */
+function collide(room) {
+  const r = .3;
+  const minX = room.cx - ROOM_W / 2 + .5, maxX = room.cx + ROOM_W / 2 - .5;
+  player.x = Math.max(minX, Math.min(maxX, player.x));
+  player.z = Math.max(-ROOM_D / 2 + .5, Math.min(ROOM_D / 2 - .5, player.z));
+  for (const b of room.boxes) {
+    const qx = Math.max(b.x0, Math.min(b.x1, player.x)), qz = Math.max(b.z0, Math.min(b.z1, player.z));
+    const dx = player.x - qx, dz = player.z - qz, d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) continue;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); player.x = qx + dx / d * r; player.z = qz + dz / d * r; }
+    else {   // 상자 안으로 들어왔으면 가까운 쪽 면으로 밀어냄
+      const opts = [[player.x - b.x0, -1, 0], [b.x1 - player.x, 1, 0], [player.z - b.z0, 0, -1], [b.z1 - player.z, 0, 1]].sort((a, c) => a[0] - c[0])[0];
+      player.x += opts[1] * (opts[0] + r); player.z += opts[2] * (opts[0] + r);
+    }
+  }
+}
+
+const ray = new THREE.Raycaster(); ray.far = 14;
+let hover = null;
+function updateHover() {
+  hover = null;
+  if (game.state === 'play') {
+    ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const hit = ray.intersectObjects(game.room.pickMeshes, false)[0];
+    if (hit) hover = hit.object.userData.student;
+  }
+  const cross = $('cross'), tag = $('tag');
+  cross.className = hover && !hover.inspected ? 'hot' : '';
+  if (hover) { tag.style.display = 'block'; tag.textContent = hover.inspected ? `${hover.num}번 학생 (검문 완료)` : `${hover.num}번 학생 — 클릭해서 검문`; }
+  else tag.style.display = 'none';
+}
+
+/* ───────── 매 프레임 ───────── */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const t = now / 1000;
+
+  if (game.state === 'play' && overlay.classList.contains('hide')) {
+    // 걷기
+    const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    if (keys.ArrowLeft) player.yaw += 1.8 * dt; if (keys.ArrowRight) player.yaw -= 1.8 * dt;
+    if (keys.ArrowUp) player.pitch = Math.min(1.3, player.pitch + 1.4 * dt);
+    if (keys.ArrowDown) player.pitch = Math.max(-1.3, player.pitch - 1.4 * dt);
+    if (f || s) {
+      const len = Math.hypot(f, s), sp = (keys.ShiftLeft || keys.ShiftRight ? 5 : 3.2) * dt / len;
+      const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      player.x += (fx * f + rx * s) * sp; player.z += (fz * f + rz * s) * sp;
+      player.bobT += dt * 9; player.bob = Math.sin(player.bobT) * .03;
+    } else player.bob *= .85;
+    collide(game.room);
+  }
+
+  camera.position.set(player.x, EYE + player.bob, player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+
+  // 아이템 시간
+  game.empT = Math.max(0, game.empT - dt); game.detT = Math.max(0, game.detT - dt);
+  $('it-emp').querySelector('i').style.width = (game.empT / 3 * 100) + '%';
+  $('it-detector').querySelector('i').style.width = (game.detT / 3 * 100) + '%';
+
+  // 학생 움직임
+  if (game.room) for (const s of game.room.students) {
+    s.head.rotation.x = -.25 + Math.sin(t * .7 + s.phase) * .05;
+    s.head.rotation.y = Math.sin(t * .31 + s.phase * 2) * .12;
+    s.armR.rotation.y = Math.sin(t * 5 + s.phase) * .04;
+
+    const active = !!s.cheat && !s.inspected;
+    // EMP: 이상현상
+    if (active && game.empT > 0) {
+      s.group.position.x = s.bx + (Math.random() - .5) * .09;
+      s.group.position.y = (Math.random() - .5) * .05;
+      s.head.rotation.z = (Math.random() - .5) * .8;
+      s.head.rotation.y += (Math.random() - .5) * .6;
+      s.bolt.visible = Math.random() > .25;
+      if (s.holo) s.holo.visible = Math.random() > .4;
+    } else {
+      s.group.position.x = s.bx; s.group.position.y = 0; s.head.rotation.z = 0; s.bolt.visible = false;
+      if (s.holo) s.holo.visible = true;
+    }
+    // 감지기: 빨간 빛
+    const glow = active && game.detT > 0;
+    s.halo.visible = glow;
+    if (glow) s.halo.material.opacity = .65 + .35 * Math.sin(t * 14);
+    if (glow !== s.glowOn) {
+      s.glowOn = glow;
+      for (const m of s.tint) { m.emissive.setHex(glow ? 0xff1010 : 0x000000); m.emissiveIntensity = glow ? .85 : 0; }
+    }
+  }
+
+  updateHover();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+refreshHud();
+
+// 확인용 (콘솔에서 상태를 볼 수 있다)
+window.__game = { game, player, inspect, useItem, keys };
+</script>
+</body>
+</html>
