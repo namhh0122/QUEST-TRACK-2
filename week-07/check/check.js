@@ -183,7 +183,7 @@ const REPORT_JS = `(() => {
     shuffle: c.querySelector('[data-role=shuffle]') ? c.querySelector('[data-role=shuffle]').getAttribute('aria-pressed') : null,
     repeat: c.querySelector('[data-role=repeat]') ? c.querySelector('[data-role=repeat]').getAttribute('aria-pressed') : null,
     players: $$('.player', c).length, handles: $$('.handle', c).length,
-    playLabel: (c.querySelector('[data-role=play]') || {}).innerText || null,
+    playLabel: (c.querySelector('[data-role=play]') || {}).ariaLabel || null,
     prevOff: c.querySelector('[data-role=prev]') ? c.querySelector('[data-role=prev]').disabled : null,
     nextOff: c.querySelector('[data-role=next]') ? c.querySelector('[data-role=next]').disabled : null,
     nowText: c.querySelector('.now-text') ? c.querySelector('.now-text').innerText : null,
