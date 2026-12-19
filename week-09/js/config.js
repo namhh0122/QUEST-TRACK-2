@@ -20,5 +20,13 @@ export const CAMERA = {
 };
 
 export const INTERACT = {
-  distance: 2.3,        // E 키로 상호작용할 수 있는 거리(m)
+  distance: 2.7,        // E 키로 상호작용할 수 있는 거리(m). 책상 앞에서 레일 건너편 상자까지 닿는다
+};
+
+export const WRAP = {
+  loops: 2,             // 8자를 몇 번 돌려야 포장이 끝나는지
+  checkpoints: 24,      // 8자 한 바퀴에 있는 확인 점 개수
+  hitRadius: 0.2,       // 점에 닿았다고 보는 거리 (8자 크기에 대한 비율)
+  mouseScale: 1,        // 마우스 움직임 → 화면 위 리본 움직임
+  cameraHeight: 0.95,   // 상자 위 몇 m 에서 내려다볼지
 };

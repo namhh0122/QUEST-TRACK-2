@@ -1,9 +1,10 @@
 // 방의 껍데기(바닥 · 벽 · 천장 · 문 구멍)를 만든다.
 // 어떤 방이든 크기와 문 위치만 주면 똑같이 만들 수 있어서, 창고 같은 새 방도 이걸로 만든다.
 import * as THREE from 'three';
-import { woodFloor, woodWall, woodCeiling } from './textures.js';
+import { woodFloor, woodWall, woodCeiling, tileFloor } from './textures.js';
 
-const WALL_THICKNESS = 0.4;   // 부딪히는 상자의 두께 (보이는 벽은 얇은 판)
+// 부딪히는 상자의 두께 (보이는 벽은 얇은 판). 붙어 있는 두 방이 벽을 나눠 쓰므로 얇게 둔다.
+const WALL_THICKNESS = 0.1;
 
 // 벽 이름 → 위치와 방향. 각 벽의 "앞(+z)"은 방 안쪽을 본다.
 function wallLayout(w, d) {
@@ -28,17 +29,19 @@ function plane(x0, x1, y0, y1, material, tileW, tileH) {
 
 /**
  * @param ctx   RoomContext
- * @param opts  { w, d, h, doors: [{ wall:'north', x:0, width:1.4, height:2.4 }] }
+ * @param opts  { w, d, h, floor:'wood'|'tile', doors: [{ wall:'north', x:0, width:1.4, height:2.4 }] }
  * @returns     { walls: {north,...: Group}, doorways: [{...door, wallGroup}] }
  */
-export function buildRoomShell(ctx, { w, d, h, doors = [] }) {
-  const floorMat = new THREE.MeshStandardMaterial({ map: woodFloor(), roughness: 0.75 });
+export function buildRoomShell(ctx, { w, d, h, doors = [], floor: floorKind = 'wood' }) {
+  const floorMat = floorKind === 'tile'
+    ? new THREE.MeshStandardMaterial({ map: tileFloor(), roughness: 0.35 })
+    : new THREE.MeshStandardMaterial({ map: woodFloor(), roughness: 0.75 });
   const wallMat = new THREE.MeshStandardMaterial({ map: woodWall(), roughness: 0.85 });
   const ceilMat = new THREE.MeshStandardMaterial({ map: woodCeiling(), roughness: 0.9 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x5b3219, roughness: 0.7 });
 
   // 바닥
-  const floor = plane(-w / 2, w / 2, -d / 2, d / 2, floorMat, 2, 2);
+  const floor = plane(-w / 2, w / 2, -d / 2, d / 2, floorMat, floorKind === 'tile' ? 1.2 : 2, floorKind === 'tile' ? 1.2 : 2);
   floor.rotation.x = -Math.PI / 2;
   ctx.place(floor);
   ctx.blocksRay(floor);

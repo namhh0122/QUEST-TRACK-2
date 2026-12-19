@@ -1,7 +1,7 @@
 // 크리스마스 소품 만들기. 모두 THREE.Group 을 돌려주고, 바닥 가운데가 (0,0,0) 이다.
 // 다른 방(창고 등)에서도 그대로 가져다 쓸 수 있다.
 import * as THREE from 'three';
-import { woodFurniture, bricks, wrappingPaper, rug as rugTexture, nightWindow, signTexture, rng } from './textures.js';
+import { woodFurniture, wrappingPaper, nightWindow, signTexture, candyStripe, letterPaper, rng } from './textures.js';
 
 export const COLORS = {
   red: 0xb3262e, green: 0x1f6b3a, darkGreen: 0x144a28, gold: 0xe2b14a, cream: 0xfff1d6,
@@ -16,14 +16,14 @@ export function mat(color, opts = {}) {
 }
 const furnitureMat = () => mat(0xffffff, { map: woodFurniture(), roughness: 0.7 });
 
-function box(w, h, d, material, x = 0, y = 0, z = 0) {
+export function box(w, h, d, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
 }
-function cyl(rt, rb, h, material, seg = 16) {
+export function cyl(rt, rb, h, material, seg = 16) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), material);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -38,11 +38,12 @@ const PAPERS = [
 ];
 const RIBBONS = [COLORS.gold, COLORS.red, COLORS.green, COLORS.white, COLORS.gold];
 
-export function makeGift({ w = 0.4, h = 0.3, d = 0.4, paper = 0, ribbon = 0, bow = true } = {}) {
+export function makeGift({ w = 0.4, h = 0.3, d = 0.4, paper = 0, ribbon = 0, bow = true, ribbonOn = true } = {}) {
   const g = new THREE.Group();
   g.name = 'gift';
   const [bg, fg, kind] = PAPERS[paper % PAPERS.length];
   g.add(box(w, h, d, mat(0xffffff, { map: wrappingPaper(bg, fg, kind), roughness: 0.55 }), 0, h / 2, 0));
+  if (!ribbonOn) return g;
   const rm = mat(RIBBONS[ribbon % RIBBONS.length], { roughness: 0.35, metalness: 0.2 });
   const t = Math.min(w, d) * 0.12;
   g.add(box(t, h + 0.004, d + 0.004, rm, 0, h / 2, 0));
@@ -144,35 +145,6 @@ export function makeWrappingTable({ w = 2.4, d = 1.1, h = 0.9, seed = 1 } = {}) 
   const pile = makeGiftPile({ count: 4, spread: w * 0.3, seed: seed + 10, maxSize: 0.3 });
   pile.position.y = 0.24;
   g.add(pile);
-  return g;
-}
-
-// ───────── 선물 선반 ─────────
-export function makeShelf({ w = 2.2, h = 2.4, d = 0.5, seed = 1 } = {}) {
-  const g = new THREE.Group();
-  g.name = 'shelf';
-  const wm = furnitureMat();
-  g.add(box(0.05, h, d, wm, -w / 2 + 0.025, h / 2, 0));
-  g.add(box(0.05, h, d, wm, w / 2 - 0.025, h / 2, 0));
-  g.add(box(w, h, 0.03, mat(0x6b3f22), 0, h / 2, -d / 2 + 0.015));
-  const levels = 4;
-  const r = rng(seed);
-  for (let i = 0; i <= levels; i++) {
-    const y = 0.08 + (i * (h - 0.1)) / levels;
-    g.add(box(w - 0.1, 0.04, d - 0.03, wm, 0, y, 0.015));
-    if (i === levels) break;
-    // 선반마다 선물 채우기
-    let x = -w / 2 + 0.1;
-    while (x < w / 2 - 0.3) {
-      const gw = 0.2 + r() * 0.3;
-      if (x + gw > w / 2 - 0.08) break;
-      const gh = 0.15 + r() * Math.min(0.3, (h - 0.1) / levels - 0.2);
-      const gift = makeGift({ w: gw, h: gh, d: 0.25 + r() * 0.15, paper: (r() * 8) | 0, ribbon: (r() * 5) | 0, bow: r() > 0.4 });
-      gift.position.set(x + gw / 2, y + 0.02, 0.02);
-      g.add(gift);
-      x += gw + 0.04 + r() * 0.08;
-    }
-  }
   return g;
 }
 
@@ -291,62 +263,6 @@ export function makeStringLights(points, { sag = 0.18, spacing = 0.28 } = {}) {
   return { group: g, bulbs };
 }
 
-// ───────── 벽난로 ─────────
-export function makeFireplace({ w = 1.9, h = 1.3, d = 0.6 } = {}) {
-  const g = new THREE.Group();
-  g.name = 'fireplace';
-  const bm = mat(0xffffff, { map: bricks(), roughness: 0.95 });
-  const thick = 0.32;
-  g.add(box(thick, h, d, bm, -w / 2 + thick / 2, h / 2, 0));
-  g.add(box(thick, h, d, bm, w / 2 - thick / 2, h / 2, 0));
-  g.add(box(w, h * 0.3, d, bm, 0, h - h * 0.15, 0));
-  g.add(box(w - thick * 2, 0.1, d, mat(0x2a1a12), 0, 0.05, 0));
-  g.add(box(w - thick * 2, h * 0.7, 0.05, mat(0x120806, { roughness: 1 }), 0, h * 0.35, -d / 2 + 0.03));
-  // 선반(맨틀)
-  g.add(box(w + 0.25, 0.08, d + 0.15, mat(COLORS.darkWood), 0, h + 0.04, 0.05));
-  // 장작
-  const logM = mat(0x5a3a1e, { roughness: 1 });
-  for (const [x, z, ry] of [[-0.18, 0, 0.3], [0.18, 0.02, -0.25], [0, -0.08, 0]]) {
-    const log = cyl(0.06, 0.06, 0.55, logM, 8);
-    log.rotation.set(0, ry, Math.PI / 2);
-    log.position.set(x, 0.16, z);
-    g.add(log);
-  }
-  // 불꽃 (가볍게 빛나는 원뿔)
-  const flames = [];
-  const flameM = [0xff7a1a, 0xffb02e, 0xffe27a].map((c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-  [[0, 0.32, 0.12, 0], [-0.17, 0.25, 0.09, 1], [0.17, 0.26, 0.09, 1], [0, 0.2, 0.07, 2], [-0.08, 0.18, 0.05, 2], [0.09, 0.2, 0.05, 2]].forEach(([x, hh, rr, mi], i) => {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(rr, hh, 8), flameM[mi]);
-    f.position.set(x, 0.2 + hh / 2, 0.02);
-    f.userData.baseH = hh;
-    f.userData.phase = i * 1.3;
-    g.add(f);
-    flames.push(f);
-  });
-  const light = new THREE.PointLight(0xff8a3a, 6, 9, 1.6);
-  light.position.set(0, 0.55, 0.55);
-  g.add(light);
-  return { group: g, flames, light };
-}
-export function updateFire({ flames, light }, t) {
-  for (const f of flames) {
-    const s = 0.8 + 0.25 * Math.sin(t * 9 + f.userData.phase) + 0.12 * Math.sin(t * 23 + f.userData.phase * 2);
-    f.scale.set(1, s, 1);
-    f.position.y = 0.2 + (f.userData.baseH * s) / 2;
-  }
-  light.intensity = 6 + 1.2 * Math.sin(t * 7) + 0.8 * Math.sin(t * 17.3);
-}
-
-// ───────── 양말 ─────────
-export function makeStocking(color = COLORS.red) {
-  const g = new THREE.Group();
-  const m = mat(color, { roughness: 0.9 });
-  g.add(box(0.16, 0.34, 0.06, m, 0, -0.22, 0));
-  g.add(box(0.24, 0.12, 0.06, m, 0.04, -0.42, 0));
-  g.add(box(0.2, 0.08, 0.08, mat(COLORS.white, { roughness: 1 }), 0, -0.04, 0));
-  return g;
-}
-
 // ───────── 리스 ─────────
 export function makeWreath(radius = 0.38) {
   const g = new THREE.Group();
@@ -417,39 +333,6 @@ export function makeWindow({ w = 1.2, h = 1.4 } = {}) {
   return g;
 }
 
-// ───────── 러그 ─────────
-export function makeRug(w = 2.4, d = 1.6) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(0xffffff, { map: rugTexture(), roughness: 1 }));
-  m.rotation.x = -Math.PI / 2;
-  m.position.y = 0.005;
-  m.receiveShadow = true;
-  const g = new THREE.Group();
-  g.add(m);
-  return g;
-}
-
-// ───────── 문 (닫힌 문, 이름표 달림) ─────────
-export function makeDoor({ w = 1.4, h = 2.4, label = '' } = {}) {
-  const g = new THREE.Group();
-  g.name = 'door';
-  const dm = mat(0x7a1f22, { roughness: 0.6 });
-  g.add(box(w - 0.02, h - 0.01, 0.08, dm, 0, h / 2, -0.04));
-  // 문 판 무늬
-  const pm = mat(0x641a1c, { roughness: 0.6 });
-  for (const sx of [-1, 1]) for (const [y, ph] of [[h * 0.28, h * 0.36], [h * 0.72, h * 0.3]]) {
-    g.add(box(w * 0.36, ph, 0.02, pm, sx * w * 0.22, y, 0.01));
-  }
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), mat(COLORS.gold, { metalness: 0.8, roughness: 0.25 }));
-  knob.position.set(w * 0.38, h * 0.47, 0.04);
-  g.add(knob);
-  if (label) {
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), mat(0xffffff, { map: signTexture(label) }));
-    sign.position.set(0, h * 0.86, 0.03);
-    g.add(sign);
-  }
-  return g;
-}
-
 // ───────── 글씨 판 ─────────
 export function makeSign(text, w = 2.2, h = 0.55) {
   const g = new THREE.Group();
@@ -457,5 +340,112 @@ export function makeSign(text, w = 2.2, h = 0.55) {
   const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(0xffffff, { map: signTexture(text) }));
   face.position.z = 0.002;
   g.add(face);
+  return g;
+}
+
+// ───────── 레일 위 빈 상자 (뚜껑 없음) ─────────
+export const BOX_SIZE = { w: 0.4, h: 0.24, d: 0.32 };
+export const BOX_COLORS = [0xc0392b, 0x2e8b57, 0xd4a537, 0x3e6fb8, 0xf1ece0, 0x8e44ad];
+export function makeOpenBox(colorIndex = 0) {
+  const { w, h, d } = BOX_SIZE;
+  const t = 0.014;
+  const g = new THREE.Group();
+  g.name = 'open-box';
+  const outer = mat(BOX_COLORS[colorIndex % BOX_COLORS.length], { roughness: 0.75 });
+  g.add(box(w, t, d, outer, 0, t / 2, 0));
+  g.add(box(w, h, t, outer, 0, h / 2, -d / 2 + t / 2));
+  g.add(box(w, h, t, outer, 0, h / 2, d / 2 - t / 2));
+  g.add(box(t, h, d - 2 * t, outer, -w / 2 + t / 2, h / 2, 0));
+  g.add(box(t, h, d - 2 * t, outer, w / 2 - t / 2, h / 2, 0));
+  // 안쪽 종이 완충재
+  g.add(box(w - 2 * t, 0.02, d - 2 * t, mat(0xf3e2b8, { roughness: 1 }), 0, t + 0.01, 0));
+  return g;
+}
+
+// ───────── 내 작업 책상 ─────────
+// slot: 상자를 놓는 자리 / letter: 편지 자리
+export function makeWorkDesk({ w = 1.4, d = 0.8, h = 0.85 } = {}) {
+  const g = new THREE.Group();
+  g.name = 'work-desk';
+  const wm = furnitureMat();
+  g.add(box(w, 0.06, d, wm, 0, h - 0.03, 0));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.07, h - 0.06, 0.07, wm, sx * (w / 2 - 0.07), (h - 0.06) / 2, sz * (d / 2 - 0.07)));
+  g.add(box(w - 0.14, 0.03, d - 0.14, wm, 0, 0.2, 0));
+  // 상자 놓는 자리: 빨간 줄무늬 포장지
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.5), mat(0xffffff, { map: wrappingPaper('#b3262e', '#f7e6c4', 'stripe'), side: THREE.DoubleSide }));
+  sheet.rotation.x = -Math.PI / 2;
+  sheet.position.set(-0.12, h + 0.002, 0);
+  sheet.receiveShadow = true;
+  g.add(sheet);
+  // 뒤쪽 포장지 롤 걸이
+  const rack = box(w - 0.1, 0.04, 0.04, mat(COLORS.darkWood), 0, h + 0.42, -d / 2 + 0.06);
+  g.add(rack);
+  for (const sx of [-1, 1]) g.add(box(0.04, 0.42, 0.04, mat(COLORS.darkWood), sx * (w / 2 - 0.07), h + 0.21, -d / 2 + 0.06));
+  [['#b3262e', '#f7e6c4', 'stripe'], ['#1f6b3a', '#e2b14a', 'dot'], ['#2f5fa8', '#ffffff', 'star'], ['#f2ead8', '#b3262e', 'star']].forEach(([bg, fg, k], i) => {
+    const roll = cyl(0.05, 0.05, 0.28, mat(0xffffff, { map: wrappingPaper(bg, fg, k) }));
+    roll.rotation.z = Math.PI / 2;
+    roll.position.set(-w / 2 + 0.26 + i * 0.3, h + 0.34, -d / 2 + 0.11);
+    g.add(roll);
+  });
+  // 리본 실패 · 가위 · 테이프
+  [COLORS.gold, COLORS.red, COLORS.green].forEach((c, i) => {
+    const spool = cyl(0.06, 0.06, 0.05, mat(c, { roughness: 0.4, metalness: 0.2 }));
+    spool.position.set(w / 2 - 0.12, h + 0.025 + i * 0.05, -0.18);
+    g.add(spool);
+  });
+  g.add(box(0.15, 0.07, 0.06, mat(COLORS.darkWood), w / 2 - 0.14, h + 0.035, 0.05));
+  const tape = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.011, 8, 16), mat(0xf2ead0, { transparent: true, opacity: 0.85 }));
+  tape.position.set(w / 2 - 0.14, h + 0.09, 0.05);
+  g.add(tape);
+  const slot = new THREE.Object3D();
+  slot.position.set(-0.12, h + 0.004, 0);
+  g.add(slot);
+  const letter = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.27), new THREE.MeshStandardMaterial({ map: letterPaper(), roughness: 0.9, emissive: 0xffc860, emissiveIntensity: 0 }));
+  letter.rotation.set(-Math.PI / 2, 0, 0.18);
+  letter.position.set(w / 2 - 0.36, h + 0.004, 0.2);
+  g.add(letter);
+  return { group: g, slot, letter };
+}
+
+// ───────── 산타 선물 포대 ─────────
+export function makeSantaSack({ scale = 1, filled = 2, seed = 2 } = {}) {
+  const g = new THREE.Group();
+  g.name = 'santa-sack';
+  const prof = [[0, 0], [0.3, 0.02], [0.44, 0.15], [0.5, 0.38], [0.46, 0.6], [0.34, 0.76], [0.2, 0.86], [0.15, 0.9], [0.19, 0.96], [0.26, 1.02], [0.27, 1.04]]
+    .map(([x, y]) => new THREE.Vector2(x, y));
+  const sack = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), mat(0x9c1c22, { roughness: 0.95, side: THREE.DoubleSide }));
+  sack.castShadow = true;
+  sack.receiveShadow = true;
+  g.add(sack);
+  const rope = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 8, 24), mat(COLORS.gold, { roughness: 0.5, metalness: 0.3 }));
+  rope.rotation.x = Math.PI / 2;
+  rope.position.y = 0.89;
+  g.add(rope);
+  const inside = new THREE.Mesh(new THREE.CircleGeometry(0.24, 20), mat(0x2a0808, { roughness: 1 }));
+  inside.rotation.x = -Math.PI / 2;
+  inside.position.y = 0.98;
+  g.add(inside);
+  const r = rng(seed);
+  for (let i = 0; i < filled; i++) {
+    const gift = makeGift({ w: 0.16, h: 0.14, d: 0.16, paper: (r() * 8) | 0, ribbon: i });
+    gift.position.set((r() - 0.5) * 0.18, 0.93, (r() - 0.5) * 0.18);
+    gift.rotation.set((r() - 0.5) * 0.6, r() * 3, (r() - 0.5) * 0.6);
+    g.add(gift);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+// ───────── 사탕 지팡이 기둥 ─────────
+export function makeCandyCane(height = 1.2) {
+  const g = new THREE.Group();
+  const m = mat(0xffffff, { map: candyStripe(), roughness: 0.35 });
+  const stick = cyl(0.04, 0.04, height, m, 12);
+  stick.position.y = height / 2;
+  g.add(stick);
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.04, 10, 20, Math.PI), m);
+  hook.position.set(0.12, height, 0);
+  hook.castShadow = true;
+  g.add(hook);
   return g;
 }

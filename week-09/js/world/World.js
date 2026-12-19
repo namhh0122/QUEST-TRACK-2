@@ -8,10 +8,17 @@ export class World {
     this.scene = scene;
     this.rooms = new Map();
     this.colliders = [];      // { box: Box3, room }
+    this.movers = [];         // 움직이는 것(걷는 엘프)과 부딪히기: { position: Vector3, radius }
     this.rayTargets = [];     // 조준선이 닿는 물체 (벽 · 가구 · 상호작용 물건)
     this.updaters = [];
     this.events = new EventTarget();
     this.spawn = { position: new THREE.Vector3(), yaw: 0 };
+    this.game = null;         // 방의 물건들이 게임 규칙(game)에 신호를 보낸다
+  }
+
+  removeRayTarget(obj) {
+    const i = this.rayTargets.indexOf(obj);
+    if (i >= 0) this.rayTargets.splice(i, 1);
   }
 
   addRoom(def, origin = new THREE.Vector3()) {
@@ -38,6 +45,7 @@ class RoomContext {
     this.world = world;
     this.room = room;
     this.group = room.group;
+    this.game = world.game;
   }
 
   // 물건을 방에 놓는다
@@ -85,7 +93,7 @@ class RoomContext {
   }
 
   // 조준하고 E 키를 누를 수 있는 물건으로 만든다.
-  // info: { id, label(조준했을 때 안내), message(눌렀을 때 알림), onInteract(선택) }
+  // info: { id, label(조준했을 때 안내. 함수면 그때그때 바뀜), message(눌렀을 때 알림), onInteract(선택) }
   interactive(obj, info) {
     obj.userData.interactable = { room: this.room.id, object: obj, ...info };
     this.blocksRay(obj);

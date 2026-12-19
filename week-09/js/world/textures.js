@@ -199,3 +199,72 @@ export function signTexture(text, { bg = '#5a2e14', fg = '#ffe2a8', border = '#c
     g.fillText(text, w / 2, h / 2 + 4);
   }));
 }
+
+// 창고 바닥: 편의점 같은 밝은 타일. 한 장이 1.2m × 1.2m (타일 4장)
+export const tileFloor = () => once('tile', () => canvasTexture(512, 512, (g, w, h) => {
+  const r = rng(17);
+  const n = 2, s = w / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const v = (i + j) % 2 ? 236 : 222;
+    const c = v + ((r() * 8) | 0);
+    g.fillStyle = `rgb(${c}, ${c - 6}, ${c - 16})`;
+    g.fillRect(i * s, j * s, s, s);
+  }
+  g.strokeStyle = 'rgba(120, 100, 80, .5)';
+  g.lineWidth = 4;
+  for (let i = 0; i <= n; i++) {
+    g.beginPath(); g.moveTo(i * s, 0); g.lineTo(i * s, h); g.stroke();
+    g.beginPath(); g.moveTo(0, i * s); g.lineTo(w, i * s); g.stroke();
+  }
+}));
+
+// 레일 벨트: 어두운 고무에 금색 V 무늬. 세로(v) 한 장이 0.5m
+export const beltTexture = () => once('belt', () => {
+  const t = canvasTexture(128, 128, (g, w, h) => {
+    g.fillStyle = '#2b2522'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d8a944'; g.lineWidth = 10;
+    g.beginPath(); g.moveTo(10, h * 0.75); g.lineTo(w / 2, h * 0.35); g.lineTo(w - 10, h * 0.75); g.stroke();
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, w, 6);
+  });
+  return t;
+});
+
+// 사탕 지팡이 줄무늬 (레일 손잡이, 엘프 바지)
+export const candyStripe = () => once('candy', () => canvasTexture(128, 128, (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#d0202a'; g.lineWidth = 22;
+  for (let x = -w; x < w * 2; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w, h); g.stroke(); }
+}));
+
+// 책상 위 편지
+export const letterPaper = () => once('letter', () => canvasTexture(256, 320, (g, w, h) => {
+  g.fillStyle = '#fbf3dd'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(80, 120, 200, .45)'; g.lineWidth = 3;
+  for (let y = 70; y < h - 20; y += 26) { g.beginPath(); g.moveTo(24, y); g.lineTo(w - 24, y); g.stroke(); }
+  g.fillStyle = '#b3262e';
+  g.font = 'bold 30px "Malgun Gothic", sans-serif';
+  g.fillText('산타 할아버지께', 24, 48);
+  g.strokeStyle = 'rgba(60, 40, 30, .7)'; g.lineWidth = 4;
+  const r = rng(29);
+  for (let y = 66; y < h - 40; y += 26) { g.beginPath(); g.moveTo(28, y); g.lineTo(40 + r() * (w - 80), y); g.stroke(); }
+  // 크레용 그림: 트리
+  g.fillStyle = '#2f8a46';
+  g.beginPath(); g.moveTo(w - 60, h - 90); g.lineTo(w - 90, h - 30); g.lineTo(w - 30, h - 30); g.fill();
+  g.fillStyle = '#f2c230';
+  g.beginPath(); g.arc(w - 60, h - 92, 7, 0, Math.PI * 2); g.fill();
+}));
+
+// 축구공
+export const soccerTexture = () => once('soccer', () => canvasTexture(256, 128, (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#1b1b1b';
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) {
+    const x = (i + (row % 2) * 0.5) * (w / 6) + 20, y = 22 + row * 42;
+    g.beginPath();
+    for (let k = 0; k < 5; k++) {
+      const a = -Math.PI / 2 + (k * 2 * Math.PI) / 5;
+      g.lineTo(x + Math.cos(a) * 11, y + Math.sin(a) * 11);
+    }
+    g.fill();
+  }
+}));

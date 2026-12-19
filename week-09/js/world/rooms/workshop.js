@@ -1,116 +1,120 @@
-// 선물 포장 작업실 (첫 번째 방)
-// 방 가운데 바닥이 (0,0,0), 북쪽(-z) 벽에 선물 창고로 가는 문이 있다(이번 단계에서는 닫혀 있음).
+// 선물 포장 공장 (작업실). 8m × 7m 로 작게 만들어서 몇 걸음이면 다 닿는다.
 //
-//            북쪽 (선물 창고 문)
-//    ┌───────────[문]───────────┐
-//    │ 트리          창문     │
-//    │                    선반│
-//  벽│        포장대 A        │
-//  난│        포장대 B    선반│
-//  로│                        │
-//    │  창문    ★시작   선물더미│
-//    └────────────────────────┘
-//            남쪽
+//              북쪽 (선물 창고 문)
+//     ┌─────────────[문]──────────────┐
+//     │트리                        ╭─╮│
+//     │책상▸엘프     내 책상(편지) │레││
+//     │                ★나        │일││
+//     │책상▸엘프     산타 포대    ╰─╯│
+//     │포대   ← 걷는 엘프 →          │
+//     └───────────────────────────────┘
 import * as THREE from 'three';
 import { buildRoomShell } from '../roomShell.js';
+import { buildConveyor } from '../conveyor.js';
+import { makeElf, animateElf } from '../elf.js';
 import {
-  makeWrappingTable, makeShelf, makeTree, makeGiftPile, makeFireplace, updateFire, makeStocking,
-  makeWreath, makePendantLamp, makeWindow, makeRug, makeDoor, makeSign, makeStringLights,
-  makeTwinkleMaterials, assignTwinkle, updateTwinkle, COLORS,
+  makeWorkDesk, makeWrappingTable, makeSantaSack, makeTree, makeGift, makeWreath, makePendantLamp,
+  makeWindow, makeSign, makeStringLights, makeTwinkleMaterials, assignTwinkle, updateTwinkle, makeCandyCane,
 } from '../props.js';
 
-const W = 14, D = 12, H = 3.6;
+const W = 8, D = 7, H = 3.2;
 
 export const workshopRoom = {
   id: 'workshop',
-  name: '선물 포장 작업실',
+  name: '선물 포장 공장',
   size: { w: W, d: D, h: H },
-  // 다른 방과 이어지는 문. leadsTo 에 적힌 방을 다음 단계에서 붙인다.
-  doors: [{ id: 'to-warehouse', wall: 'north', x: 0, width: 1.4, height: 2.4, leadsTo: 'warehouse' }],
+  doors: [{ id: 'to-warehouse', wall: 'north', x: 0, width: 1.3, height: 2.3, leadsTo: 'warehouse' }],
 
   build(ctx) {
-    const { walls, doorways } = buildRoomShell(ctx, { w: W, d: D, h: H, doors: this.doors });
+    const game = ctx.game;
+    const { walls } = buildRoomShell(ctx, { w: W, d: D, h: H, doors: this.doors });
 
-    // ── 조명: 전체를 은은하게 + 매다는 등 + 벽난로 + 트리 ──
-    ctx.place(new THREE.HemisphereLight(0xffd9a8, 0x3a2010, 0.55));
+    // ── 조명 ──
+    ctx.place(new THREE.HemisphereLight(0xffd9a8, 0x3a2010, 0.6));
     ctx.place(new THREE.AmbientLight(0xffb070, 0.12));
-    ctx.place(makePendantLamp({ drop: 1.05, intensity: 10, castShadow: true }), 0.6, H, -1.2);
-    ctx.place(makePendantLamp({ drop: 1.05, intensity: 10 }), 0.6, H, 1.8);
-    ctx.place(makePendantLamp({ drop: 0.8, intensity: 7 }), 4.8, H, -1.0);
-    ctx.place(makePendantLamp({ drop: 0.8, intensity: 6 }), -3.6, H, 4.0);
+    ctx.place(makePendantLamp({ drop: 0.55, intensity: 9, castShadow: true }), 1.0, H, -0.25);
+    ctx.place(makePendantLamp({ drop: 0.7, intensity: 7 }), 3.1, H, 0);
+    ctx.place(makePendantLamp({ drop: 0.8, intensity: 7 }), -3.0, H, -0.05);
 
-    // ── 닫힌 창고 문 ──
-    for (const dw of doorways) {
-      const door = makeDoor({ w: dw.width, h: dw.height, label: '선물 창고' });
-      ctx.place(door, dw.x, 0, 0, 0, dw.wallGroup);
-      ctx.solid(door);
-      ctx.interactive(door, {
-        id: dw.id, label: '선물 창고 문',
-        message: '🔒 선물 창고는 아직 준비 중이에요',
-      });
-    }
-    ctx.place(makeWreath(), 0, 3.0, 0.08, 0, walls.north);
+    // ── 빙빙 도는 상자 레일 (동쪽) ──
+    game.setConveyor(buildConveyor(ctx, game, { cx: 3.09, cz: 0, R: 0.55, L: 3.0 }));
 
-    // ── 창문 (밖은 눈 오는 밤) ──
-    ctx.place(makeWindow(), 4, 1.75, 0, 0, walls.north);
-    ctx.place(makeWindow(), 4, 1.75, 0, 0, walls.south);    // 남쪽 벽에서 x=4 는 방의 x=-4
-    ctx.place(makeWindow(), -3, 1.75, 0, 0, walls.south);   // 방의 x=3
+    // ── 내 책상 + 편지 ──
+    const desk = makeWorkDesk();
+    ctx.place(desk.group, 1.0, 0, -0.1);
+    ctx.solid(desk.group);
+    ctx.interactive(desk.group, { id: 'my-desk', label: () => game.labelDesk(), onInteract: () => game.useDesk() });
+    ctx.interactive(desk.letter, { id: 'letter', label: () => game.labelLetter(), onInteract: () => game.readLetter() });
+    game.setDesk(desk);
 
-    // ── 포장대 두 개 ──
-    [[0.6, -1.2, 1], [0.6, 1.8, 2]].forEach(([x, z, seed], i) => {
-      const table = ctx.place(makeWrappingTable({ seed }), x, 0, z);
+    // ── 등 뒤 산타 선물 포대 ──
+    const sack = makeSantaSack({ filled: 3 });
+    ctx.place(sack, 1.0, 0, 2.0, 0.4);
+    ctx.interactive(sack, { id: 'santa-sack', label: () => game.labelSack(), onInteract: () => game.useSack() });
+    ctx.colliderBox(0.5, 1.5, 1.5, 2.5, 0, 1.1);
+    game.setSack(sack);
+    ctx.place(makeCandyCane(1.3), 1.75, 0, 2.15, -0.6);
+
+    // ── 옆에서 일하는 엘프들 (서쪽 책상) ──
+    const elves = [];
+    const elfLooks = [
+      { name: '반짝이', tunic: 0x1f7a3a, hat: 0xc8242c, hair: 0x7a4a22 },
+      { name: '콩콩이', tunic: 0xb3262e, hat: 0x1f7a3a, hair: 0xd9a441 },
+      { name: '방울이', tunic: 0x2e6b9e, hat: 0xc8242c, hair: 0x3a2516 },
+    ];
+    [[-1.2, 0, 1], [1.1, 1, 2]].forEach(([z, li, seed], i) => {
+      const table = makeWrappingTable({ w: 1.3, d: 0.7, h: 0.85, seed });
+      ctx.place(table, -3.5, 0, z, Math.PI / 2);
       ctx.solid(table);
-      ctx.interactive(table, {
-        id: `wrapping-table-${i + 1}`, label: '포장대',
-        message: '🎁 포장대 — 선물 포장은 다음 단계에서 할 수 있어요',
-      });
+      const look = elfLooks[li];
+      const elf = makeElf(look);
+      elf.name = look.name;
+      ctx.place(elf.group, -2.72, 0, z, -Math.PI / 2);
+      ctx.colliderBox(-2.98, z - 0.25, -2.46, z + 0.25, 0, 1.3);
+      ctx.interactive(elf.group, { id: `elf-${i}`, label: `🧝 ${look.name}에게 말 걸기`, onInteract: () => game.talkElf(elf) });
+      elves.push({ elf, mode: 'wrap', phase: i * 2.1 });
     });
 
-    // ── 크리스마스 트리 + 아래 선물 ──
-    const tree = makeTree({ height: 2.9 });
-    ctx.place(tree.group, -5, 0, -4);
+    // 엘프들이 쓰는 포대 (남서쪽 구석)
+    const elfSack = makeSantaSack({ scale: 0.75, filled: 4, seed: 7 });
+    ctx.place(elfSack, -3.3, 0, 2.85, -0.5);
+    ctx.colliderBox(-3.7, 2.45, -2.9, 3.25, 0, 1);
+
+    // 레일 ↔ 포대 사이를 오가며 선물을 나르는 엘프
+    const walker = makeElf(elfLooks[2]);
+    walker.name = elfLooks[2].name;
+    const carried = makeGift({ w: 0.26, h: 0.18, d: 0.22, paper: 3, ribbon: 1 });
+    carried.position.set(0, 0.5, 0.26);
+    walker.group.add(carried);
+    ctx.place(walker.group, 2.0, 0, 3.0, -Math.PI / 2);
+    ctx.interactive(walker.group, { id: 'elf-walker', label: `🧝 ${walker.name}에게 말 걸기`, onInteract: () => game.talkElf(walker) });
+    ctx.world.movers.push({ position: walker.group.position, radius: 0.3 });
+    const route = [new THREE.Vector3(2.0, 0, 3.0), new THREE.Vector3(-2.45, 0, 3.0)];
+    const walk = { target: 1, wait: 0 };
+
+    // ── 트리 (북서쪽 구석) ──
+    const tree = makeTree({ height: 2.9, seed: 4 });
+    tree.group.scale.setScalar(0.65);
+    ctx.place(tree.group, -3.25, 0, -2.75);
     ctx.blocksRay(tree.group);
-    ctx.colliderBox(-5.75, -4.75, -4.25, -3.25, 0, 3);
-    const treeLight = new THREE.PointLight(0xffb060, 2.5, 5, 1.8);
-    ctx.place(treeLight, -4.3, 1.4, -3.3);
-    const underTree = makeGiftPile({ count: 9, spread: 0.55, seed: 5, maxSize: 0.42 });
-    ctx.place(underTree, -4.1, 0, -3.1, 0.3);
-    ctx.solid(underTree, 0.05);
+    ctx.colliderBox(-3.75, -3.3, -2.75, -2.2, 0, 2.2);
+    const treeLight = new THREE.PointLight(0xffb060, 1.6, 4, 1.8);
+    ctx.place(treeLight, -2.8, 1.2, -2.3);
 
-    // ── 벽난로 (서쪽 벽) + 양말 + 이름판 + 러그 ──
-    // 서쪽 벽에서 x 는 방의 -z 쪽이다: 벽 기준 x=-1.5 → 방의 z=1.5
-    const fire = makeFireplace();
-    ctx.place(fire.group, -1.5, 0, 0.3, 0, walls.west);
-    ctx.solid(fire.group);
-    [[-2.1, COLORS.red], [-1.5, COLORS.green], [-0.9, COLORS.red]].forEach(([x, c]) => {
-      ctx.place(makeStocking(c), x, 1.34, 0.68, 0, walls.west);
-    });
-    ctx.place(makeSign('선물 포장 작업실'), -1.5, 2.45, 0.02, 0, walls.west);
-    ctx.place(makeRug(1.7, 2.6), -5.3, 0, 1.5);
+    // ── 벽 장식 ──
+    ctx.place(makeWreath(0.3), 0, 2.72, 0.06, 0, walls.north);
+    ctx.place(makeSign('산타 선물 공장', 1.8, 0.45), -2.1, 2.3, 0.02, 0, walls.north);
+    ctx.place(makeSign('🎀 8자로 두 바퀴!', 1.5, 0.38), 2.1, 2.3, 0.02, 0, walls.north);
+    ctx.place(makeWindow({ w: 1.0, h: 1.2 }), 1.0, 1.75, 0, 0, walls.south);    // 남쪽 벽 x=1 → 방의 x=-1
+    ctx.place(makeWreath(0.26), -1.6, 2.2, 0.06, 0, walls.south);
 
-    // ── 선물 선반 (동쪽 벽) ──
-    // 동쪽 벽에서 x 는 방의 z 와 같다
-    [[-3.2, 1], [0.4, 2]].forEach(([x, seed], i) => {
-      const shelf = ctx.place(makeShelf({ seed }), x, 0, 0.26, 0, walls.east);
-      ctx.solid(shelf);
-      ctx.interactive(shelf, {
-        id: `shelf-${i + 1}`, label: '선물 선반',
-        message: '📦 선물 선반 — 정리는 다음 단계에서 할 수 있어요',
-      });
-    });
-
-    // ── 다 싼 선물 더미 (남동쪽 구석) ──
-    const pile = makeGiftPile({ count: 14, spread: 0.75, seed: 3, maxSize: 0.55 });
-    ctx.place(pile, 5.5, 0, 4.5);
-    ctx.solid(pile, 0.05);
-
-    // ── 천장 가까이 벽을 따라 반짝이 전구 ──
+    // ── 천장 가까이 반짝이 전구 ──
     const twinkle = makeTwinkleMaterials();
     for (const [name, len] of [['north', W], ['south', W], ['west', D], ['east', D]]) {
       const pts = [];
-      const n = Math.round(len / 2.3);
-      for (let i = 0; i <= n; i++) pts.push(new THREE.Vector3(-len / 2 + 0.3 + (i * (len - 0.6)) / n, H - 0.3, 0.12));
-      const lights = makeStringLights(pts);
+      const n = Math.max(2, Math.round(len / 2));
+      for (let i = 0; i <= n; i++) pts.push(new THREE.Vector3(-len / 2 + 0.25 + (i * (len - 0.5)) / n, H - 0.28, 0.1));
+      const lights = makeStringLights(pts, { sag: 0.15 });
       ctx.place(lights.group, 0, 0, 0, 0, walls[name]);
       assignTwinkle(lights.bulbs, twinkle);
     }
@@ -118,10 +122,27 @@ export const workshopRoom = {
 
     ctx.onUpdate((dt, t) => {
       updateTwinkle(twinkle, t);
-      updateFire(fire, t);
+      for (const e of elves) animateElf(e.elf, t, e.mode, e.phase);
+      // 걷는 엘프
+      const p = walker.group.position;
+      if (walk.wait > 0) {
+        walk.wait -= dt;
+        animateElf(walker, t, 'idle', 1);
+      } else {
+        const goal = route[walk.target];
+        const dx = goal.x - p.x, dz = goal.z - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.05) { walk.target = 1 - walk.target; walk.wait = 1.4; }
+        else {
+          const step = Math.min(dist, 1.1 * dt);
+          p.x += (dx / dist) * step;
+          p.z += (dz / dist) * step;
+          walker.group.rotation.y = Math.atan2(dx, dz);
+        }
+        animateElf(walker, t, 'carry', 0);
+      }
     });
 
-    // 시작 위치: 남쪽에서 포장대 쪽(북쪽)을 바라본다
-    ctx.setSpawn(0.6, 4.6, 0);
+    // 시작: 내 책상 앞에서 북쪽(책상 · 창고 문)을 본다. 오른쪽에 레일, 등 뒤에 포대.
+    ctx.setSpawn(1.0, 0.85, 0);
   },
 };

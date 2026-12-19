@@ -83,6 +83,15 @@ export class Player {
     const top = p.y + PLAYER.eyeHeight + 0.1;
     for (let iter = 0; iter < 4; iter++) {
       let pushed = false;
+      // 걸어 다니는 엘프 (원과 원)
+      for (const m of this.world.movers) {
+        const dx = p.x - m.position.x, dz = p.z - m.position.z;
+        const rr = r + m.radius, d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr || d2 < 1e-10) continue;
+        const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
+        p.x += nx * (rr - d); p.z += nz * (rr - d);
+        pushed = true;
+      }
       for (const { box: b } of this.world.colliders) {
         if (b.max.y <= p.y + PLAYER.stepHeight || b.min.y >= top) continue;
         const cx = clamp(p.x, b.min.x, b.max.x);
