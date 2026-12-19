@@ -81,6 +81,39 @@ export class UI {
       : `반짝이는 점을 따라 마우스로 가로 8자(∞)를 그려요 · ${Math.floor(loopsDone)} / ${loops} 바퀴`;
   }
 
+  // 보상 목록: 열린 것은 밝게, 안 열린 것은 몇 개 남았는지
+  setPerks({ delivered, perks, helperName, autoOn, santaMet }) {
+    const rows = [
+      [perks.helper, '🤝', `엘프 협력`, '<kbd>F</kbd>'],
+      [perks.autoRibbon, '🎀', '자동 리본', '켜짐'],
+      [perks.autoFactory, '⚙️', '자동 공장', `<kbd>G</kbd> ${autoOn ? '돌아가는 중' : '꺼짐'}`],
+      [perks.santa, '🎅', '산타 할아버지', santaMet ? '만남!' : ''],
+    ];
+    const next = rows.find(([n]) => delivered < n);
+    $('perks').innerHTML = rows.map(([n, icon, name, on]) => {
+      const open = delivered >= n;
+      return `<div class="perk ${open ? 'open' : ''}">${icon} ${name} <span>${open ? on : `🔒 ${n}개`}</span></div>`;
+    }).join('') + (next ? `<div class="next">다음 보상까지 ${next[0] - delivered}개</div>` : '');
+    this.helperName = helperName;
+  }
+
+  banner(title, sub) {
+    const b = $('banner');
+    b.querySelector('b').textContent = title;
+    b.querySelector('span').textContent = sub;
+    b.hidden = false;
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => { b.hidden = true; }, 4200);
+  }
+
+  showAward(count) {
+    $('award-count').textContent = count;
+    $('award').hidden = false;
+    this.setHint(null);
+  }
+  hideAward() { $('award').hidden = true; }
+
   toast(text, ms = 2200) {
     this.toastEl.textContent = text;
     this.toastEl.hidden = false;

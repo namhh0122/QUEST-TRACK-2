@@ -33,7 +33,34 @@
   #letter .wish { display: inline-block; margin-top: 6px; padding: 0 10px; border-radius: 6px; background: #ffe2a0; font-weight: bold; }
   #letter .sign { text-align: right; }
   #letter .close { margin-top: 6px; font-size: 13px; color: #8a6a4a; text-align: center; line-height: 1.6; }
-  #letter[hidden], #wrap[hidden] { display: none; }
+  #letter[hidden], #wrap[hidden], #banner[hidden], #award[hidden] { display: none; }
+
+  /* 보상 목록 (오른쪽 위) */
+  #perks { position: fixed; right: 14px; top: 14px; pointer-events: none; display: grid; gap: 4px; font-size: 13px; text-align: right; }
+  #perks .perk { background: rgba(40, 18, 6, .6); border: 1px solid rgba(255, 210, 140, .2); border-radius: 8px; padding: 4px 10px; color: rgba(255, 240, 214, .55); }
+  #perks .perk.open { color: #fff3d6; border-color: rgba(255, 210, 120, .7); background: rgba(90, 40, 10, .78); }
+  #perks .perk span { margin-left: 6px; color: #ffd27a; }
+  #perks .next { color: #ffe2a8; font-weight: bold; padding: 2px 4px; text-shadow: 0 1px 3px #000; }
+  #perks kbd { font-size: 11px; padding: 0 4px; }
+
+  /* 보상 열림 알림 */
+  #banner { position: fixed; left: 50%; top: 16%; transform: translateX(-50%); text-align: center; pointer-events: none;
+    background: linear-gradient(180deg, rgba(150, 30, 30, .92), rgba(90, 16, 16, .92)); border: 2px solid #ffd27a; border-radius: 14px;
+    padding: 12px 26px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+  #banner b { display: block; font-size: 24px; color: #ffe2a8; }
+  #banner span { font-size: 15px; }
+  #banner.pop { animation: pop .5s ease-out; }
+  @keyframes pop { 0% { transform: translateX(-50%) scale(.6); opacity: 0; } 70% { transform: translateX(-50%) scale(1.08); opacity: 1; } 100% { transform: translateX(-50%) scale(1); } }
+
+  /* 산타 할아버지의 상장 */
+  #award { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, 90vw); pointer-events: none; text-align: center;
+    background: #fffaf0; color: #3b2616; border: 10px double #c9973f; border-radius: 8px; padding: 24px 30px; box-shadow: 0 14px 50px rgba(0, 0, 0, .6); }
+  #award .medal { font-size: 54px; line-height: 1; }
+  #award h2 { margin: 6px 0 2px; font-size: 30px; color: #b3262e; letter-spacing: 4px; }
+  #award h3 { margin: 0 0 14px; font-size: 20px; color: #1f6b3a; }
+  #award p { margin: 0 0 14px; font-size: 16px; line-height: 1.7; }
+  #award .from { text-align: right; font-weight: bold; }
+  #award .close { font-size: 13px; color: #8a6a4a; }
 
   /* 리본 포장 화면 */
   #wrap { position: fixed; inset: 0; pointer-events: none; }
@@ -67,6 +94,8 @@
     background: #b3262e; color: #fff; border: 2px solid #ffd27a; }
   .howto { text-align: left; margin: 18px auto 0; padding-left: 22px; line-height: 1.75; font-size: 15px; color: #fff0d6; max-width: 380px; }
   .howto b { color: #ffd27a; }
+  .perks-howto { margin: 10px auto 0; max-width: 400px; font-size: 13px; color: #f0d6b0; line-height: 1.6; }
+  .perks-howto b { color: #ffd27a; }
   .keys { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 8px; font-size: 14px; color: #ffeccc; }
   #lock-error, #file-warning { margin: 14px 0 0; color: #ffb4a0; font-size: 14px; }
 </style>
@@ -84,6 +113,18 @@
   <div class="box"><span class="count">🎅 오늘 포장한 선물 <b id="hud-count">0</b>개</span></div>
   <div class="box" id="hud-goal"></div>
   <div class="box wish" id="hud-wish" hidden></div>
+</div>
+
+<div id="perks"></div>
+<div id="banner" hidden><b></b><span></span></div>
+
+<div id="award" hidden>
+  <div class="medal">🏆</div>
+  <h2>상 장</h2>
+  <h3>가장 성실한 엘프 상</h3>
+  <p>위 엘프는 크리스마스 선물 공장에서<br>아이들의 편지를 하나하나 읽고<br>선물 <b id="award-count">100</b>개를 정성껏 포장하였기에<br>이 상장을 줍니다.</p>
+  <p class="from">크리스마스 이브에<br>산타 할아버지 🎅</p>
+  <div class="close"><kbd>E</kbd> 상장 받기</div>
 </div>
 
 <div id="letter" hidden>
@@ -113,9 +154,10 @@
       <li>🎀 책상에서 리본을 <b>가로 8자로 두 바퀴</b> 둘러요</li>
       <li>🎅 등 뒤 <b>산타 선물 포대</b>에 넣어요</li>
     </ol>
+    <p class="perks-howto">🎁 많이 포장할수록 보상이 열려요: <b>10개</b> 엘프 협력 · <b>20개</b> 자동 리본 · <b>50개</b> 자동 공장 · <b>100개</b> 산타 할아버지!</p>
     <ul class="keys">
       <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 걷기 · 마우스 둘러보기</li>
-      <li><kbd>E</kbd> 집기 · 놓기 · 읽기 · 말 걸기</li>
+      <li><kbd>E</kbd> 집기 · 놓기 · 읽기 · 말 걸기 &nbsp; <kbd>F</kbd> 엘프 협력 &nbsp; <kbd>G</kbd> 자동 공장</li>
       <li><kbd>ESC</kbd> 마우스 풀기</li>
     </ul>
     <p id="lock-error" hidden>마우스를 잡지 못했어요. 잠깐 뒤에 다시 클릭해 주세요.</p>

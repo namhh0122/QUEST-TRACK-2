@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { buildRoomShell } from '../roomShell.js';
 import { buildConveyor } from '../conveyor.js';
 import { makeElf, animateElf } from '../elf.js';
+import { Helper } from '../../game/helper.js';
 import {
   makeWorkDesk, makeWrappingTable, makeSantaSack, makeTree, makeGift, makeWreath, makePendantLamp,
   makeWindow, makeSign, makeStringLights, makeTwinkleMaterials, assignTwinkle, updateTwinkle, makeCandyCane,
@@ -91,6 +92,23 @@ export const workshopRoom = {
     ctx.world.movers.push({ position: walker.group.position, radius: 0.3 });
     const route = [new THREE.Vector3(2.0, 0, 3.0), new THREE.Vector3(-2.45, 0, 3.0)];
     const walk = { target: 1, wait: 0 };
+
+    // ── 협력 엘프 도토리 (창고 문 옆에서 쉰다. 10개부터 F 키로 부른다) ──
+    const dotori = makeElf({ tunic: 0xd97a1e, hat: 0x1f7a3a, hair: 0x6b3b1c });
+    dotori.name = '도토리';
+    const home = new THREE.Vector3(-1.15, 0, -2.85);
+    ctx.place(dotori.group, home.x, 0, home.z, Math.PI / 2);
+    ctx.interactive(dotori.group, {
+      id: 'elf-helper',
+      label: () => (game.has('helper') ? '🤝 도토리 (F 키로 부르기)' : '🧝 도토리에게 말 걸기'),
+      onInteract: () => (game.has('helper') ? game.callHelper() : game.ui.toast('🧝 도토리: "선물 10개를 포장하면 내가 창고에서 가져다줄게!"', 3200)),
+    });
+    game.setHelper(new Helper({
+      elf: dotori, world: ctx.world, home,
+      doorIn: new THREE.Vector3(0, 0, -3.0),
+      doorOut: new THREE.Vector3(0, 0, -4.1),
+      deskSide: new THREE.Vector3(-0.22, 0, -0.1),
+    }));
 
     // ── 트리 (북서쪽 구석) ──
     const tree = makeTree({ height: 2.9, seed: 4 });

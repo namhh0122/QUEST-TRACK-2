@@ -122,6 +122,7 @@ export function buildConveyor(ctx, game, {
   }
 
   const conveyor = {
+    slots,
     // 레일에서 상자를 빼낸다 (게임이 손에 들게 함)
     take(slot, t) {
       const obj = slot.obj;
@@ -148,7 +149,7 @@ export function buildConveyor(ctx, game, {
       const [x, z] = pointAt(s);
       slot.obj.position.set(x, height + 0.005, z);
       slot.obj.rotation.y = headingAt(s);
-      const grow = Math.min(1, (t - slot.bornAt) / 0.4);
+      const grow = Math.max(0, Math.min(1, (t - slot.bornAt) / 0.4));
       slot.obj.scale.setScalar(0.01 + 0.99 * grow);
     }
   });

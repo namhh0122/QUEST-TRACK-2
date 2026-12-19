@@ -14,6 +14,7 @@ export class Input {
       if (!this.locked) return;
       this.keys.add(e.code);
       if (e.code === 'KeyE' && !e.repeat) this.emit('interact');
+      else if (!e.repeat) this.emit('press', e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));

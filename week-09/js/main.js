@@ -35,6 +35,7 @@ const game = new Game({ ui, hand, camera, scene });
 // 세상: 작업실 + 바로 북쪽 문 너머 선물 창고 (두 방이 벽 하나를 같이 쓴다)
 const world = new World(scene);
 world.game = game;
+game.world = world;
 world.addRoom(workshopRoom, new THREE.Vector3(0, 0, 0));
 world.addRoom(warehouseRoom, new THREE.Vector3(0, 0, -(workshopRoom.size.d + warehouseRoom.size.d) / 2));
 
@@ -49,8 +50,10 @@ input.on('lockchange', (locked) => {
   if (!locked) game.closeLetter();
 });
 input.on('lockerror', () => ui.showLockError());
+input.on('press', (code) => game.onKey(code));
 input.on('interact', () => {
   if (game.mode === 'letter') game.closeLetter();
+  else if (game.mode === 'award') game.closeAward();
   else if (game.mode === 'play') interaction.interact();
 });
 

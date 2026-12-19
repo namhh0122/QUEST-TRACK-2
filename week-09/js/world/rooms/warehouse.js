@@ -86,6 +86,8 @@ export const warehouseRoom = {
       const shelf = makeStoreShelf(item);
       ctx.place(shelf, x, 0, z, rot);
       ctx.solid(shelf);
+      // 도토리가 이 선물을 가지러 올 때 서는 자리 (진열대 앞 0.8m)
+      if (game.helper) game.helper.setShelf(item.id, shelf.localToWorld(new THREE.Vector3(0, 0, 0.8)).setY(0));
       ctx.interactive(shelf, { id: `shelf-${item.id}`, label: () => game.labelShelf(item.id), onInteract: () => game.useShelf(item.id) });
     });
 
