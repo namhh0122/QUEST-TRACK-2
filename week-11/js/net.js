@@ -67,9 +67,9 @@ export async function createRoom() {
 }
 
 // ── 지금 들어가 있는 방 ──
-let room = null; // { code, name, base, stops: [], connRef }
+let room = null; // { code, name, base, stops: [], connRef, game }
 
-// ② 방에 들어가기. handlers = { members(obj), online(obj), count(n), error(e) }
+// ② 방에 들어가기. handlers = { members(obj), online(obj), game(obj), error(e) }
 export async function joinRoom(code, name, handlers) {
   leaveRoom();
   const base = `${ROOMS}/${code}`;
@@ -79,12 +79,12 @@ export async function joinRoom(code, name, handlers) {
   // 나를 방 사람으로 적는다 (같은 사람이 다시 오면 별명만 바뀐다)
   await set(ref(db, `${base}/members/${myUid}`), { name });
 
-  const r = { code, name, base, stops: [], connRef: null };
+  const r = { code, name, base, stops: [], connRef: null, game: null };
   room = r;
   const fail = (e) => handlers.error(e);
 
-  // ④ 함께 올리는 숫자 (state/count). 서버 값이 바뀔 때마다 화면에 보낸다.
-  r.stops.push(onValue(ref(db, `${base}/state/count`), (s) => handlers.count(Number(s.val()) || 0), fail));
+  // ④ 네 개 잇기 (state/four). 서버 값이 바뀔 때마다 화면에 보낸다.
+  r.stops.push(onValue(gameRef(r), (s) => { r.game = s.val(); handlers.game(r.game); }, fail));
 
   // ③ 방 사람들과 지금 들어와 있는지
   r.stops.push(onValue(ref(db, `${base}/members`), (s) => handlers.members(s.val() || {}), fail));
@@ -95,14 +95,123 @@ export async function joinRoom(code, name, handlers) {
   r.stops.push(onValue(ref(db, ".info/connected"), (s) => {
     if (s.val() === true && room === r) addConnection(r, fail);
   }));
+
+  // 빈자리가 있으면 앉는다. 두 자리가 다 차 있으면 구경꾼이 된다.
+  await takeSeat(r);
 }
 
-// +1: 두 사람이 동시에 눌러도 하나도 빠지지 않게 서버에서 차례로 더한다.
-// applyLocally: false → 서버가 받아 준 뒤에야 화면 숫자가 바뀐다.
-export async function addOne() {
+// ── ④ 네 개 잇기 ──
+// state/four = {
+//   players: { p1: { uid, name }, p2: { uid, name } },  ← 빨강(p1), 노랑(p2)
+//   board: "......" (42글자, 한 줄에 7칸씩 위에서부터 6줄. . 빈칸 / 1 빨강 / 2 노랑),
+//   turn: "p1" | "p2", starter: 이번 판을 먼저 시작한 쪽, round: 몇 번째 판,
+//   last: 마지막 돌 자리(0~41), winner: "p1" | "p2" | "draw", line: "이긴 네 칸 자리",
+//   scores: { p1: 이긴 횟수, p2: 이긴 횟수 }, again: { p1: true, p2: true }  ← 한 판 더
+// }
+// 모든 수는 runTransaction 으로 서버에서 차례로 처리한다. (applyLocally: false → 서버가 받아 준 값만 화면에)
+export const ROWS = 6, COLS = 7;
+const SEATS = ["p1", "p2"];
+const gameRef = (r) => ref(db, `${r.base}/state/four`);
+const emptyBoard = () => ".".repeat(ROWS * COLS);
+
+export function seatOf(g, uid) {
+  const ps = (g && g.players) || {};
+  return SEATS.find((s) => ps[s] && ps[s].uid === uid) || null;
+}
+export function ready(g) { return !!(g && g.players && g.players.p1 && g.players.p2); }
+
+async function takeSeat(r) {
+  await runTransaction(gameRef(r), (g) => {
+    if (!g || typeof g.board !== "string") {
+      g = { board: emptyBoard(), turn: "p1", starter: "p1", round: 1, scores: { p1: 0, p2: 0 } };
+    }
+    const players = { ...(g.players || {}) };
+    const mine = seatOf(g, myUid);
+    if (mine) {
+      if (players[mine].name === r.name) return; // 이미 앉아 있음: 바꿀 것 없음
+      players[mine] = { uid: myUid, name: r.name };
+      return { ...g, players };
+    }
+    const free = SEATS.find((s) => !players[s]);
+    if (!free) return; // 자리가 다 찼으면 구경
+    players[free] = { uid: myUid, name: r.name };
+    return { ...g, players };
+  }, { applyLocally: false });
+}
+
+// 돌을 놓은 자리(i)를 지나는 네 개짜리 줄이 있으면 그 네 칸을 돌려준다.
+export function winLine(board, i) {
+  const me = board[i];
+  if (me === ".") return null;
+  const r0 = Math.floor(i / COLS), c0 = i % COLS;
+  for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const cells = [i];
+    for (const sign of [1, -1]) {
+      let r = r0 + dr * sign, c = c0 + dc * sign;
+      while (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r * COLS + c] === me) {
+        cells.push(r * COLS + c);
+        r += dr * sign; c += dc * sign;
+      }
+    }
+    if (cells.length >= 4) return cells;
+  }
+  return null;
+}
+
+// 돌 떨어뜨리기: 지금 차례인 사람만, 꽉 차지 않은 줄에만.
+export async function drop(col) {
   const r = room;
   if (!r) throw new Error("먼저 방에 들어가 주세요.");
-  await runTransaction(ref(db, `${r.base}/state/count`), (cur) => (Number(cur) || 0) + 1, { applyLocally: false });
+  let why = "";
+  const res = await runTransaction(gameRef(r), (g) => {
+    why = "";
+    if (!ready(g)) { why = "두 사람이 모이면 시작해요."; return; }
+    const seat = seatOf(g, myUid);
+    if (!seat) { why = "구경하는 사람은 돌을 놓을 수 없어요."; return; }
+    if (g.winner) { why = "이번 판은 끝났어요. ‘한 판 더’를 눌러 주세요."; return; }
+    if (g.turn !== seat) { why = "아직 내 차례가 아니에요."; return; }
+    const b = g.board.split("");
+    let row = -1;
+    for (let rr = ROWS - 1; rr >= 0; rr--) if (b[rr * COLS + col] === ".") { row = rr; break; }
+    if (row < 0) { why = "그 줄은 꽉 찼어요."; return; }
+    const i = row * COLS + col;
+    b[i] = seat === "p1" ? "1" : "2";
+    const board = b.join("");
+    const next = { ...g, board, last: i };
+    const line = winLine(board, i);
+    if (line) {
+      next.winner = seat;
+      next.line = line.join(",");
+      next.scores = { ...(g.scores || {}), [seat]: ((g.scores && g.scores[seat]) || 0) + 1 };
+    } else if (!board.includes(".")) {
+      next.winner = "draw";
+    } else {
+      next.turn = seat === "p1" ? "p2" : "p1";
+    }
+    return next;
+  }, { applyLocally: false });
+  if (!res.committed) throw new Error(why || "돌을 놓지 못했어요.");
+}
+
+// 한 판 더: 두 사람이 모두 누르면 새 판. 먼저 두는 쪽은 번갈아 바뀐다.
+export async function playAgain() {
+  const r = room;
+  if (!r) throw new Error("먼저 방에 들어가 주세요.");
+  let why = "";
+  const res = await runTransaction(gameRef(r), (g) => {
+    why = "";
+    const seat = seatOf(g, myUid);
+    if (!seat) { why = "구경하는 사람은 누를 수 없어요."; return; }
+    if (!g.winner) { why = "아직 판이 끝나지 않았어요."; return; }
+    const again = { ...(g.again || {}), [seat]: true };
+    if (!(again.p1 && again.p2)) return { ...g, again };
+    const starter = g.starter === "p1" ? "p2" : "p1";
+    return {
+      players: g.players, scores: g.scores || { p1: 0, p2: 0 },
+      round: (g.round || 1) + 1, starter, turn: starter, board: emptyBoard(),
+    };
+  }, { applyLocally: false });
+  if (!res.committed) throw new Error(why || "‘한 판 더’를 못 눌렀어요.");
 }
 
 // 방에서 나가기 (들어와 있음 표시를 지우고 듣기를 멈춘다)
