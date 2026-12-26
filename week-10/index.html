@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>그림 맞히기 채팅방</title>
+<title>초성퀴즈 채팅방</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
@@ -52,20 +52,20 @@
   #roundText b { color: #c2410c; }
   #askForm { display: flex; gap: 8px; }
   #askForm input { width: 160px; }
-  #board { position: relative; align-self: center; width: 100%; max-width: 800px; }
-  #canvas { display: block; width: 100%; aspect-ratio: 8 / 5; background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); touch-action: none; }
-  #canvas.can { cursor: crosshair; outline: 3px solid #f6c344; }
-  #solved { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(255, 248, 225, .96); border: 2px solid #f6c344;
-    border-radius: 14px; padding: 16px 26px; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,.18); pointer-events: none; }
-  #solved .big { font-size: 24px; font-weight: bold; color: #b45309; }
+  #board { position: relative; align-self: center; width: 100%; max-width: 800px; aspect-ratio: 8 / 4; min-height: 220px;
+    background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); display: flex; align-items: center; justify-content: center; }
+  #chosung { font-size: 110px; font-weight: bold; letter-spacing: .12em; color: #1d2633; text-align: center; padding: 0 20px; white-space: pre; }
+  #solved { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(255, 248, 225, .97); border: 2px solid #f6c344;
+    border-radius: 14px; padding: 12px 24px; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,.18); pointer-events: none; white-space: nowrap; }
+  #solved .big { font-size: 22px; font-weight: bold; color: #b45309; }
   #solved .ans { margin-top: 4px; color: #6a5a3a; }
   #solved.pop { animation: pop .5s ease-out; }
-  @keyframes pop { 0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; } 70% { transform: translate(-50%, -50%) scale(1.08); } 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
-  #tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
-  #tools .color { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 3px solid transparent; }
-  #tools .color.sel { border-color: #1d2633; }
-  #tools .size { background: #e2e8f1; color: #1d2633; padding: 6px 10px; }
-  #tools .size.sel { background: #1d2633; color: #fff; }
+  @keyframes pop { 0% { transform: translateX(-50%) scale(.4); opacity: 0; } 70% { transform: translateX(-50%) scale(1.08); } 100% { transform: translateX(-50%) scale(1); opacity: 1; } }
+  .msg .line { display: flex; align-items: center; gap: 6px; }
+  .msg.mine .line { justify-content: flex-end; }
+  .msg .ok { padding: 4px 10px; font-size: 13px; background: #2fb45a; border-radius: 14px; flex: none; }
+  .msg .mark { font-size: 13px; font-weight: bold; color: #2f9e44; flex: none; }
+  .msg .bubble.right { outline: 2px solid #2fb45a; }
   #messages { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 75%; align-self: flex-start; }
   .msg.mine { align-self: flex-end; text-align: right; }
@@ -89,7 +89,7 @@
 <div id="error" hidden></div>
 
 <main id="lobby" hidden>
-  <h1>🎨 그림 맞히기 채팅방</h1>
+  <h1>ㅊㅅㅋㅈ 초성퀴즈 채팅방</h1>
   <section class="card">
     <h2>① 방 만들기</h2>
     <button id="createBtn">방 만들기</button>
@@ -126,10 +126,9 @@
       </form>
     </div>
     <div id="board">
-      <canvas id="canvas" width="800" height="500"></canvas>
+      <div id="chosung">?</div>
       <div id="solved" hidden><div class="big"></div><div class="ans"></div></div>
     </div>
-    <div id="tools" hidden></div>
   </section>
   <section id="chat">
     <div id="messages"></div>
