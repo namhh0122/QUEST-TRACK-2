@@ -3,7 +3,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getDatabase, ref, get, set, push, remove, query, limitToLast,
+  getDatabase, ref, get, set, push, remove, update, query, limitToLast, runTransaction,
   onValue, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
@@ -67,9 +67,9 @@ export async function createRoom() {
 }
 
 // ── 지금 들어가 있는 방 ──
-let room = null; // { code, name, stops: [], connRef, pending: Set, raw: Map }
+let room = null; // { code, name, stops: [], connRef, pending: Set, raw: Map, game, strokes, pendingChunks: Set, frozen }
 
-// ② 방에 들어가기. handlers = { members(obj), online(obj), messages(list), error(e) }
+// ② 방에 들어가기. handlers = { members(obj), online(obj), messages(list), state({game, strokes}), error(e) }
 export async function joinRoom(code, name, handlers) {
   leaveRoom();
   const base = `${ROOMS}/${code}`;
@@ -79,9 +79,16 @@ export async function joinRoom(code, name, handlers) {
   // 나를 방 사람으로 적는다 (같은 사람이 다시 오면 별명만 바뀐다)
   await set(ref(db, `${base}/members/${myUid}`), { name });
 
-  const r = { code, name, base, stops: [], connRef: null, pending: new Set(), raw: new Map() };
+  const r = { code, name, base, stops: [], connRef: null, pending: new Set(), raw: new Map(),
+    game: null, strokes: null, pendingChunks: new Set(), frozen: null };
   room = r;
   const fail = (e) => handlers.error(e);
+  r.fail = fail;
+
+  // ⑤ 그림 맞히기: 문제·점수(state/game)와 그림(state/strokes)
+  r.emitState = () => handlers.state({ game: r.game, strokes: currentStrokes(r) });
+  r.stops.push(onValue(ref(db, `${base}/state/game`), (s) => { r.game = s.val(); r.emitState(); }, fail));
+  r.stops.push(onValue(ref(db, `${base}/state/strokes`), (s) => { r.strokes = s.val(); r.emitState(); }, fail));
 
   // ③ 방 사람들과 지금 들어와 있는지
   r.stops.push(onValue(ref(db, `${base}/members`), (s) => handlers.members(s.val() || {}), fail));
@@ -120,6 +127,110 @@ export async function sendMessage(text) {
     r.pending.delete(msgRef.key);
     if (room === r) r.emit();
   }
+}
+
+// ── ⑤ 그림 맞히기 ──
+// state/game    = { round: { id, drawer, drawerName, hash, solved: { uid, name, answer } }, scores: { (uid): 점수 } }
+// state/strokes = { (문제 id): { (선 id): { c: 색, w: 굵기, s: { "0000": "x,y,x,y,…", "0001": … } } } }
+// 정답은 글자 그대로 두지 않고 암호처럼 바꾼 값(hash)만 둔다. 그래야 다른 사람 화면 어디에도 정답이 안 보인다.
+
+export function normalize(text) { return String(text).replace(/\s+/g, "").toLowerCase(); }
+
+async function hashOf(roundId, answer) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(roundId + ":" + normalize(answer)));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// 지금 문제의 그림 중에서 서버가 받아 준 조각만 돌려준다
+function currentStrokes(r) {
+  const all = r.frozen || r.strokes || {};
+  const rid = r.game && r.game.round && r.game.round.id;
+  const out = {};
+  if (!rid || !all[rid]) return out;
+  for (const [k, st] of Object.entries(all[rid])) {
+    const s = {};
+    for (const [n, pts] of Object.entries((st && st.s) || {})) {
+      if (!r.pendingChunks.has(`${rid}/${k}/${n}`)) s[n] = pts;
+    }
+    out[k] = { c: st.c, w: st.w, s };
+  }
+  return out;
+}
+
+const answerKey = (id) => `week10-answer-${id}`;
+
+// 내가 낸 문제의 정답 (내 브라우저에만 적어 둔다)
+export function myAnswer() {
+  const rd = room && room.game && room.game.round;
+  if (!rd || rd.drawer !== myUid) return null;
+  return localStorage.getItem(answerKey(rd.id));
+}
+
+// 문제 내기. 다른 사람이 아직 그리는 중(맞힌 사람 없음 + 그 사람이 들어와 있음)이면 못 낸다.
+export async function startRound(answer, isOnline) {
+  const r = room;
+  if (!r) throw new Error("먼저 방에 들어가 주세요.");
+  const id = push(ref(db)).key; // 새 문제 번호 (서버에 쓰지는 않고 이름만 만든다)
+  const hash = await hashOf(id, answer);
+  localStorage.setItem(answerKey(id), answer);
+  let busy = null;
+  const res = await runTransaction(ref(db, `${r.base}/state/game`), (cur) => {
+    cur = cur || {};
+    const rd = cur.round;
+    if (rd && !rd.solved && rd.drawer !== myUid && isOnline(rd.drawer)) { busy = rd.drawerName; return; }
+    busy = null;
+    return { ...cur, round: { id, drawer: myUid, drawerName: r.name, hash } };
+  }, { applyLocally: false });
+  if (!res.committed) {
+    localStorage.removeItem(answerKey(id));
+    throw new Error(`지금 ${busy} 님이 문제를 내는 중이에요. 누가 맞히거나 그 사람이 나가면 낼 수 있어요.`);
+  }
+  // 지난 문제 그림은 지운다
+  const old = Object.keys(r.strokes || {}).filter((k) => k !== id);
+  if (old.length) await update(ref(db, `${r.base}/state/strokes`), Object.fromEntries(old.map((k) => [k, null])));
+}
+
+// 답 맞히기. 맞으면 맞힌 사람과 점수를 한 번에 적는다. 맞혔으면 true.
+export async function guess(text) {
+  const r = room;
+  const rd = r && r.game && r.game.round;
+  if (!rd || rd.solved || rd.drawer === myUid) return false;
+  if ((await hashOf(rd.id, text)) !== rd.hash) return false;
+  const res = await runTransaction(ref(db, `${r.base}/state/game`), (cur) => {
+    const c = cur && cur.round;
+    if (!c || c.id !== rd.id || c.solved || c.drawer === myUid) return; // 이미 누가 맞혔거나 문제가 바뀜
+    const scores = { ...(cur.scores || {}) };
+    scores[myUid] = (scores[myUid] || 0) + 1;
+    return { ...cur, scores, round: { ...c, solved: { uid: myUid, name: r.name, answer: text.trim().slice(0, 20) } } };
+  }, { applyLocally: false });
+  return res.committed;
+}
+
+// 그림 조각 보내기: 선 하나를 0.06초마다 조각으로 나눠 보낸다
+export function newStrokeKey() { return push(ref(db)).key; }
+
+export function sendChunk(key, n, pts, color, width) {
+  const r = room;
+  const rid = r && r.game && r.game.round && r.game.round.id;
+  if (!rid) return;
+  const nn = String(n).padStart(4, "0");
+  const upd = { [`${rid}/${key}/s/${nn}`]: pts };
+  if (n === 0) { upd[`${rid}/${key}/c`] = color; upd[`${rid}/${key}/w`] = width; }
+  const tag = `${rid}/${key}/${nn}`;
+  r.pendingChunks.add(tag); // 서버가 받아 주기 전에는 내 화면에도 안 그린다
+  update(ref(db, `${r.base}/state/strokes`), upd)
+    .catch(r.fail)
+    .finally(() => { r.pendingChunks.delete(tag); if (room === r) r.emitState(); });
+}
+
+// 그림 전부 지우기 (서버가 지워 줄 때까지는 그대로 보인다)
+export async function clearDrawing() {
+  const r = room;
+  const rid = r && r.game && r.game.round && r.game.round.id;
+  if (!rid) return;
+  r.frozen = structuredClone(r.strokes || {});
+  try { await remove(ref(db, `${r.base}/state/strokes/${rid}`)); }
+  finally { r.frozen = null; if (room === r) r.emitState(); }
 }
 
 // 방에서 나가기 (들어와 있음 표시를 지우고 듣기를 멈춘다)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>실시간 채팅방</title>
+<title>그림 맞히기 채팅방</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
@@ -30,18 +30,42 @@
   #codeInput { text-transform: uppercase; letter-spacing: 3px; max-width: 110px; }
 
   /* 방: ③ 사람들 ④ 대화 */
-  #room { height: 100%; display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr; }
-  #roomTop { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #dde3eb; }
+  #room { height: 100%; display: grid; grid-template-columns: 230px minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr); }
+  #roomTop { grid-column: 1 / 4; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #dde3eb; }
   #roomTop .code { font-weight: bold; letter-spacing: 3px; font-size: 18px; color: #3a6ee8; }
   #roomTop .me { color: #6a7686; font-size: 14px; margin-right: auto; }
   #people { background: #f7f9fc; border-right: 1px solid #dde3eb; padding: 14px; overflow-y: auto; }
   #people ul { list-style: none; margin: 0; padding: 0; }
-  #people li { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 15px; }
+  #people li { display: flex; align-items: center; gap: 6px; padding: 5px 0; font-size: 15px; white-space: nowrap; }
+  #people .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #people .dot { width: 9px; height: 9px; border-radius: 50%; background: #b9c2ce; flex: none; }
   #people li.on .dot { background: #2fb45a; }
   #people li:not(.on) .nm { color: #8592a3; }
   #people .tag { font-size: 12px; color: #8592a3; }
-  #chat { display: flex; flex-direction: column; min-height: 0; }
+  #people .score { margin-left: auto; font-weight: bold; color: #3a6ee8; font-size: 14px; }
+  #chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #dde3eb; background: #f3f6fa; }
+
+  /* ⑤ 그림 맞히기 */
+  #game { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; min-height: 0; overflow-y: auto; }
+  #roundBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-radius: 10px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  #roundText { margin-right: auto; font-size: 15px; }
+  #roundText b { color: #c2410c; }
+  #askForm { display: flex; gap: 8px; }
+  #askForm input { width: 160px; }
+  #board { position: relative; align-self: center; width: 100%; max-width: 800px; }
+  #canvas { display: block; width: 100%; aspect-ratio: 8 / 5; background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); touch-action: none; }
+  #canvas.can { cursor: crosshair; outline: 3px solid #f6c344; }
+  #solved { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(255, 248, 225, .96); border: 2px solid #f6c344;
+    border-radius: 14px; padding: 16px 26px; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,.18); pointer-events: none; }
+  #solved .big { font-size: 24px; font-weight: bold; color: #b45309; }
+  #solved .ans { margin-top: 4px; color: #6a5a3a; }
+  #solved.pop { animation: pop .5s ease-out; }
+  @keyframes pop { 0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; } 70% { transform: translate(-50%, -50%) scale(1.08); } 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+  #tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  #tools .color { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 3px solid transparent; }
+  #tools .color.sel { border-color: #1d2633; }
+  #tools .size { background: #e2e8f1; color: #1d2633; padding: 6px 10px; }
+  #tools .size.sel { background: #1d2633; color: #fff; }
   #messages { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 75%; align-self: flex-start; }
   .msg.mine { align-self: flex-end; text-align: right; }
@@ -52,10 +76,11 @@
   #sendForm { display: flex; gap: 8px; padding: 10px 16px; background: #fff; border-top: 1px solid #dde3eb; }
   #sendForm input { flex: 1; }
 
-  @media (max-width: 620px) {
-    #room { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+  @media (max-width: 900px) {
+    #room { height: auto; min-height: 100%; grid-template-columns: 1fr; grid-template-rows: auto; }
     #roomTop { grid-column: 1; }
-    #people { border-right: 0; border-bottom: 1px solid #dde3eb; max-height: 120px; }
+    #people { border-right: 0; border-bottom: 1px solid #dde3eb; max-height: 130px; }
+    #chat { border-left: 0; height: 60vh; }
   }
 </style>
 </head>
@@ -64,7 +89,7 @@
 <div id="error" hidden></div>
 
 <main id="lobby" hidden>
-  <h1>실시간 채팅방</h1>
+  <h1>🎨 그림 맞히기 채팅방</h1>
   <section class="card">
     <h2>① 방 만들기</h2>
     <button id="createBtn">방 만들기</button>
@@ -87,13 +112,29 @@
     <button id="leaveBtn" class="ghost">방 나가기</button>
   </header>
   <aside id="people">
-    <h2>③ 방 사람들</h2>
+    <h2>방 사람들 · 점수</h2>
     <ul id="peopleList"></ul>
   </aside>
+  <section id="game">
+    <div id="roundBar">
+      <span id="roundText"></span>
+      <button id="askBtn">문제 내기</button>
+      <form id="askForm" hidden>
+        <input id="answerInput" placeholder="정답 (20자까지)" maxlength="20" autocomplete="off">
+        <button id="askGo">시작</button>
+        <button type="button" id="askCancel" class="ghost">취소</button>
+      </form>
+    </div>
+    <div id="board">
+      <canvas id="canvas" width="800" height="500"></canvas>
+      <div id="solved" hidden><div class="big"></div><div class="ans"></div></div>
+    </div>
+    <div id="tools" hidden></div>
+  </section>
   <section id="chat">
     <div id="messages"></div>
     <form id="sendForm">
-      <input id="textInput" placeholder="할 말 (200자까지)" maxlength="200" autocomplete="off">
+      <input id="textInput" placeholder="답이나 할 말 (200자까지)" maxlength="200" autocomplete="off">
       <button id="sendBtn">보내기</button>
     </form>
   </section>
