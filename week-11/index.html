@@ -67,6 +67,8 @@
   #turnText.turn.p1, #turnText.win.p1 { color: #c62828; }
   #turnText.turn.p2, #turnText.win.p2 { color: #a16207; }
   #turnText.win { font-size: 26px; }
+  #turnText { max-width: 100%; word-break: keep-all; }
+  #turnText.win.long { font-size: 20px; }
   #turnText.pop { animation: pop .5s ease-out; }
   @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.1); } 100% { transform: scale(1); opacity: 1; } }
   #board { --size: min(560px, 92vw, calc((100vh - 250px) * 7 / 6)); width: var(--size); display: grid;
@@ -82,6 +84,19 @@
   @keyframes fall { from { transform: translateY(calc(var(--fall) * -112%)); } to { transform: translateY(0); } }
   .cell.win span { box-shadow: 0 0 0 4px #fff, 0 0 14px 4px #fff; animation: blink 1s ease-in-out infinite alternate; }
   @keyframes blink { to { filter: brightness(1.25); } }
+  #turnText.paused { color: #6a7686; }
+  .seat.away { opacity: .45; border-color: #b9c2ce; border-style: dashed; }
+  #stage { position: relative; }
+  #board.paused { filter: grayscale(.6) brightness(.85); pointer-events: none; }
+  #pauseBox { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(255,255,255,.96);
+    border-radius: 16px; padding: 18px 30px; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,.25); min-width: 220px; }
+  #pauseWho { font-size: 15px; color: #6a7686; }
+  #pauseSec { font-size: 64px; font-weight: bold; line-height: 1.1; color: #1d2633; font-variant-numeric: tabular-nums; }
+  #pauseSec::after { content: "초"; font-size: 22px; margin-left: 4px; color: #6a7686; }
+  #pauseTrack { height: 8px; background: #e2e8f1; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  #pauseBar { height: 100%; width: 100%; background: #3a6ee8; transition: width .25s linear; }
+  #againBox .btns { display: flex; gap: 10px; align-items: center; }
+  #homeBtn { font-size: 18px; padding: 12px 26px; border-radius: 14px; }
   #againBox { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   #againBtn { font-size: 20px; font-weight: bold; padding: 12px 36px; border-radius: 14px; }
   #againText { font-size: 14px; color: #6a7686; text-align: center; }
@@ -137,9 +152,16 @@
       <div class="seat" id="p2Box"><span class="stone"></span><span class="nm"></span><span class="sc">0</span></div>
     </div>
     <div id="turnText"></div>
-    <div id="board"></div>
+    <div id="stage">
+      <div id="board"></div>
+      <div id="pauseBox" hidden>
+        <div id="pauseWho"></div>
+        <div id="pauseSec">20</div>
+        <div id="pauseTrack"><div id="pauseBar"></div></div>
+      </div>
+    </div>
     <div id="againBox" hidden>
-      <button id="againBtn">한 판 더</button>
+      <div class="btns"><button id="againBtn">한 판 더</button><button id="homeBtn" class="ghost" hidden>처음 화면으로</button></div>
       <div id="againText"></div>
     </div>
   </section>

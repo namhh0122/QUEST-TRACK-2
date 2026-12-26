@@ -28,6 +28,11 @@ const db = getDatabase(app);
 
 let myUid = null;
 
+// 서버 시계: 내 컴퓨터 시계가 틀려도 두 화면의 남은 시간이 같게, 서버와의 차이를 알아 둔다.
+let timeOffset = 0;
+onValue(ref(db, ".info/serverTimeOffset"), (s) => { timeOffset = Number(s.val()) || 0; });
+export function serverNow() { return Date.now() + timeOffset; }
+
 // 익명 로그인: 페이지를 열면 저절로 된다. 같은 브라우저면 지난번과 같은 사람(uid)으로 돌아온다.
 export function login() {
   return new Promise((resolve, reject) => {
@@ -80,6 +85,7 @@ export async function joinRoom(code, name, handlers) {
   await set(ref(db, `${base}/members/${myUid}`), { name });
 
   const r = { code, name, base, stops: [], connRef: null, game: null };
+  r.connected = new Promise((res) => { r.onConn = res; });
   room = r;
   const fail = (e) => handlers.error(e);
 
@@ -97,6 +103,9 @@ export async function joinRoom(code, name, handlers) {
   }));
 
   // 빈자리가 있으면 앉는다. 두 자리가 다 차 있으면 구경꾼이 된다.
+  // '들어와 있음'이 먼저 적힌 뒤에 앉아야, 친구 화면이 나를 '나간 사람'으로 잘못 보지 않는다.
+  await Promise.race([r.connected, new Promise((res) => setTimeout(res, 5000))]);
+  if (room !== r) return;
   await takeSeat(r);
 }
 
@@ -107,9 +116,12 @@ export async function joinRoom(code, name, handlers) {
 //   turn: "p1" | "p2", starter: 이번 판을 먼저 시작한 쪽, round: 몇 번째 판,
 //   last: 마지막 돌 자리(0~41), winner: "p1" | "p2" | "draw", line: "이긴 네 칸 자리",
 //   scores: { p1: 이긴 횟수, p2: 이긴 횟수 }, again: { p1: true, p2: true }  ← 한 판 더
+//   pause: { seat: 나간 쪽, until: 기다림이 끝나는 서버 시각 }  ← 게임 중에 친구가 나갔을 때만
+//   left: 돌아오지 않아서 진 쪽  ← 그렇게 끝났을 때만
 // }
 // 모든 수는 runTransaction 으로 서버에서 차례로 처리한다. (applyLocally: false → 서버가 받아 준 값만 화면에)
 export const ROWS = 6, COLS = 7;
+export const WAIT_MS = 20000; // 나간 친구를 기다리는 시간 (20초)
 const SEATS = ["p1", "p2"];
 const gameRef = (r) => ref(db, `${r.base}/state/four`);
 const emptyBoard = () => ".".repeat(ROWS * COLS);
@@ -169,6 +181,7 @@ export async function drop(col) {
     const seat = seatOf(g, myUid);
     if (!seat) { why = "구경하는 사람은 돌을 놓을 수 없어요."; return; }
     if (g.winner) { why = "이번 판은 끝났어요. ‘한 판 더’를 눌러 주세요."; return; }
+    if (g.pause) { why = "친구가 돌아오기를 기다리는 중이에요."; return; }
     if (g.turn !== seat) { why = "아직 내 차례가 아니에요."; return; }
     const b = g.board.split("");
     let row = -1;
@@ -191,6 +204,42 @@ export async function drop(col) {
     return next;
   }, { applyLocally: false });
   if (!res.committed) throw new Error(why || "돌을 놓지 못했어요.");
+}
+
+// ── 친구가 나갔을 때 ──
+// 게임 중에 상대가 나가면 남은 사람이 멈춤을 적는다. 끝나는 시각은 서버 시계로 20초 뒤.
+export async function pauseFor(seat) {
+  const r = room;
+  if (!r) return;
+  await runTransaction(gameRef(r), (g) => {
+    if (!ready(g) || g.winner || g.pause) return;
+    const me = seatOf(g, myUid);
+    if (!me || me === seat) return;
+    return { ...g, pause: { seat, until: serverNow() + WAIT_MS } };
+  }, { applyLocally: false });
+}
+
+// 나간 사람이 돌아오면 멈춤을 지우고 하던 데서 이어 한다.
+export async function resume(seat) {
+  const r = room;
+  if (!r) return;
+  await runTransaction(gameRef(r), (g) => {
+    if (!g || !g.pause || g.pause.seat !== seat || g.winner) return;
+    return { ...g, pause: null };
+  }, { applyLocally: false });
+}
+
+// 20초가 지나도 안 돌아오면 남은 사람이 이긴 것으로 끝낸다.
+export async function timeOut(seat) {
+  const r = room;
+  if (!r) return;
+  await runTransaction(gameRef(r), (g) => {
+    if (!g || !g.pause || g.pause.seat !== seat || g.winner) return;
+    if (serverNow() < g.pause.until) return;
+    const win = seat === "p1" ? "p2" : "p1";
+    const scores = { ...(g.scores || {}), [win]: ((g.scores && g.scores[win]) || 0) + 1 };
+    return { ...g, pause: null, winner: win, left: seat, scores };
+  }, { applyLocally: false });
 }
 
 // 한 판 더: 두 사람이 모두 누르면 새 판. 먼저 두는 쪽은 번갈아 바뀐다.
@@ -235,6 +284,7 @@ async function addConnection(r, fail) {
     await set(conn, true);
     if (room !== r) { remove(conn).catch(() => {}); return; }
     r.connRef = conn;
+    r.onConn();
   } catch (e) { fail(e); }
 }
 

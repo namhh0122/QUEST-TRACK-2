@@ -49,39 +49,45 @@ $("joinForm").addEventListener("submit", async (ev) => {
   $("joinBtn").disabled = false;
 });
 
-let members = {}, online = {}, game = null;
+let members = {}, online = {}, game = null, onlineLoaded = false;
 const isOnline = (uid) => !!online[uid] && Object.keys(online[uid]).length > 0;
 
 async function enter(code, name) {
   clearError();
-  members = {}; online = {}; game = null; seenLast = null; seenWin = null;
+  members = {}; online = {}; game = null; onlineLoaded = false; seenLast = null; seenWin = null;
   $("roomCode").textContent = code;
   $("roomMe").textContent = `나: ${name}`;
   $("peopleList").textContent = "";
   drawGame();
+  $("status").textContent = "방에 들어가는 중…";
   try {
     await net.joinRoom(code, name, {
       members: (m) => { members = m; drawPeople(); },
-      online: (o) => { online = o; drawPeople(); drawGame(); },
-      game: (g) => { game = g; drawPeople(); drawGame(); },
+      online: (o) => { online = o; onlineLoaded = true; drawPeople(); drawGame(); checkAway(); },
+      game: (g) => { game = g; drawPeople(); drawGame(); checkAway(); },
       error: showError,
     });
+    $("status").textContent = "접속됨";
     localStorage.setItem(SAVE_KEY, JSON.stringify({ code, name }));
     showRoom();
     return true;
   } catch (e) {
+    $("status").textContent = "접속됨";
     showError(e);
     showLobby();
     return false;
   }
 }
 
-$("leaveBtn").addEventListener("click", () => {
+$("leaveBtn").addEventListener("click", goHome);
+$("homeBtn").addEventListener("click", goHome);
+function goHome() {
   net.leaveRoom();
+  game = null;
   localStorage.removeItem(SAVE_KEY);
   $("newCode").hidden = true;
   showLobby();
-});
+}
 
 // ── ③ 방 사람들 ──
 function drawPeople() {
@@ -142,7 +148,7 @@ function markHover() {
 const nameOf = (seat) => (game && game.players && game.players[seat] && game.players[seat].name) || "?";
 function myTurn() {
   const me = net.seatOf(game, net.uid());
-  return !!me && net.ready(game) && !game.winner && game.turn === me;
+  return !!me && net.ready(game) && !game.winner && !game.pause && game.turn === me;
 }
 
 function drawGame() {
@@ -158,7 +164,8 @@ function drawGame() {
     const has = g && g.players && g.players[seat];
     box.querySelector(".nm").textContent = has ? nameOf(seat) + (seat === me ? " (나)" : "") : "기다리는 중…";
     box.querySelector(".sc").textContent = (g && g.scores && g.scores[seat]) || 0;
-    box.classList.toggle("now", ready && !g.winner && g.turn === seat);
+    box.classList.toggle("now", ready && !g.winner && !g.pause && g.turn === seat);
+    box.classList.toggle("away", !!(g && g.pause && g.pause.seat === seat));
   }
 
   // 판
@@ -187,14 +194,21 @@ function drawGame() {
   const t = $("turnText");
   const again = $("againBox");
   again.hidden = true;
+  $("homeBtn").hidden = true;
+  $("pauseBox").hidden = !(g && ready && g.pause && !g.winner);
+  $("board").classList.toggle("paused", !$("pauseBox").hidden);
   t.className = "";
   if (!g || !ready) {
     t.textContent = me ? "친구를 기다리는 중이에요. 방 코드를 알려 주세요!" : "두 사람이 모이면 시작해요.";
   } else if (g.winner) {
     if (g.winner === "draw") t.textContent = "판이 꽉 찼어요. 비겼어요!";
     else {
-      t.textContent = g.winner === me ? "🎉 내가 이겼어요!" : `🎉 ${nameOf(g.winner)} 님이 이겼어요!`;
-      t.className = "win " + g.winner;
+      const won = g.winner === me ? "내가 이겼어요!" : `${nameOf(g.winner)} 님이 이겼어요!`;
+      if (g.left) {
+        t.textContent = (g.left === me ? "내가 20초 안에 돌아오지 않아서 " : `${nameOf(g.left)} 님이 돌아오지 않아서 `) + won;
+        $("homeBtn").hidden = false;
+      } else t.textContent = "🎉 " + won;
+      t.className = "win " + g.winner + (g.left ? " long" : "");
     }
     const a = g.again || {};
     const btn = $("againBtn");
@@ -206,6 +220,12 @@ function drawGame() {
     $("againText").textContent = who.length ? `${who.join(", ")} 님이 ‘한 판 더’를 눌렀어요. 두 사람이 다 누르면 새로 시작해요.`
       : "두 사람이 다 ‘한 판 더’를 누르면 새로 시작해요.";
     if (seenWin !== g.round) { seenWin = g.round; t.classList.add("pop"); }
+  } else if (g.pause) {
+    const away = g.pause.seat;
+    t.textContent = away === me ? "다시 들어왔어요. 이어서 할게요…" : `⏸ ${nameOf(away)} 님이 나갔어요. 돌아오기를 기다리는 중이에요.`;
+    t.className = "paused";
+    $("pauseWho").textContent = `${nameOf(away)} 님을 기다려요`;
+    drawCountdown();
   } else {
     const who = g.turn;
     if (!me) t.textContent = `구경 중 · ${nameOf(who)} 님 차례`;
@@ -219,6 +239,48 @@ function isOnlineSeat(seat) {
   const p = game && game.players && game.players[seat];
   return !!p && isOnline(p.uid);
 }
+
+// ── 친구가 나갔을 때 ──
+// 게임 중에 상대가 '나가 있음'이 되면 멈추고 20초를 센다. 돌아오면 이어서, 안 오면 남은 사람이 이긴다.
+let awayBusy = false;
+async function checkAway() {
+  const g = game;
+  const me = net.seatOf(g, net.uid());
+  if (!g || !me || !onlineLoaded || awayBusy || !net.ready(g) || g.winner) return;
+  awayBusy = true;
+  try {
+    if (g.pause) {
+      if (isOnlineSeat(g.pause.seat)) await net.resume(g.pause.seat); // 돌아왔으면 이어서
+    } else {
+      const other = me === "p1" ? "p2" : "p1";
+      if (!isOnlineSeat(other)) await net.pauseFor(other); // 친구가 나가면 멈춤
+    }
+  } catch (e) { showError(e); }
+  awayBusy = false;
+}
+
+function drawCountdown() {
+  const g = game;
+  if (!g || !g.pause) return;
+  const left = Math.max(0, Math.ceil((g.pause.until - net.serverNow()) / 1000));
+  $("pauseSec").textContent = left;
+  $("pauseBar").style.width = Math.min(100, (left / (net.WAIT_MS / 1000)) * 100) + "%";
+}
+
+// 0.25초마다 남은 시간을 고치고, 다 되면 남은 사람이 끝낸다.
+let endBusy = false;
+setInterval(async () => {
+  const g = game;
+  if (!g || !g.pause || g.winner) return;
+  drawCountdown();
+  const me = net.seatOf(g, net.uid());
+  if (!me || me === g.pause.seat || endBusy) return;
+  if (net.serverNow() >= g.pause.until && !isOnlineSeat(g.pause.seat)) {
+    endBusy = true;
+    try { await net.timeOut(g.pause.seat); } catch (e) { showError(e); }
+    endBusy = false;
+  }
+}, 250);
 
 $("againBtn").addEventListener("click", async () => {
   $("againBtn").disabled = true;
